@@ -1,0 +1,27 @@
+{
+  "name": "@atlas/backend",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "dev": "node --watch --env-file-if-exists=.env src/server.ts --port 3001",
+    "start": "node --env-file-if-exists=.env src/server.ts",
+    "test": "vitest run",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@atlas/shared": "*",
+    "@fastify/cors": "^11.4.3",
+    "earcut": "^3.3.0",
+    "fastify": "^5.12.10",
+    "pngjs": "^7.0.0"
+  },
+  "devDependencies": {
+    "@types/earcut": "^3.2.4",
+    "@types/node": "^24.0.0",
+    "@types/pngjs": "^6.0.5"
+  }
+}
