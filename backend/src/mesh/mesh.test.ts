@@ -1,0 +1,119 @@
+import type { CityModel } from '@atlas/shared'
+import { describe, expect, it } from 'vitest'
+import { EXPORTERS } from '../export/index.ts'
+import { chunkPositions, exportPositions } from '../export/positions.ts'
+import type { Ring } from '../geo/polygon.ts'
+import { buildChunks, type SceneBuilding } from './buildings.ts'
+
+const box = (x: number, z: number, size: number): Ring => [[x, z], [x + size, z], [x + size, z + size], [x, z + size]]
+const building = (overrides: Partial<SceneBuilding> = {}): SceneBuilding => ({
+    outer: box(0, 0, 10),
+    holes: [],
+    base: 0,
+    top: 5,
+    elevation: 0,
+    ...overrides,
+})
+const modelOf = (...buildings: SceneBuilding[]): CityModel => ({
+    key: 'test',
+    buildingCount: buildings.length,
+    notices: [],
+    ...buildChunks(buildings),
+    ground: null,
+})
+
+type Vec = [number, number, number]
+const triangles = (model: CityModel, elevated = false): [Vec, Vec, Vec][] =>
+    model.chunks.flatMap((chunk) => {
+        const p = chunkPositions(chunk, model.verticalScale, elevated)
+        const at = (i: number): Vec => [p[i * 3], p[i * 3 + 1], p[i * 3 + 2]]
+        return Array.from({ length: chunk.indices.length / 3 }, (_, t): [Vec, Vec, Vec] => [
+            at(chunk.indices[t * 3]),
+            at(chunk.indices[t * 3 + 1]),
+            at(chunk.indices[t * 3 + 2]),
+        ])
+    })
+/** Positive only when the faces point outwards, and exact only when the solid is closed. */
+const volume = (model: CityModel): number =>
+    triangles(model).reduce((sum, [a, b, c]) => {
+        const cross = [b[1] * c[2] - b[2] * c[1], b[2] * c[0] - b[0] * c[2], b[0] * c[1] - b[1] * c[0]]
+        return sum + (a[0] * cross[0] + a[1] * cross[1] + a[2] * cross[2]) / 6
+    }, 0)
+
+describe('buildChunks', () => {
+    it.each([
+        ['either winding', building({ outer: box(0, 0, 10) }), 500],
+        ['either winding, reversed', building({ outer: box(0, 0, 10).toReversed() }), 500],
+        ['a concave outline', building({ outer: [[0, 0], [10, 0], [10, 10], [5, 10], [5, 5], [0, 5]] }), 375],
+        ['a courtyard', building({ holes: [box(4, 4, 2)] }), 480],
+        ['a courtyard, reversed', building({ holes: [box(4, 4, 2).toReversed()] }), 480],
+        ['a raised part', building({ base: 2 }), 300],
+    ])('makes a closed, outward-facing solid from %s', (_, input, expected) => {
+        expect(volume(modelOf(input))).toBeCloseTo(expected, 1)
+    })
+
+    it('raises a building by its elevation only when asked to', () => {
+        const heights = (elevated: boolean) =>
+            triangles(modelOf(building({ elevation: 7 })), elevated).flat().map(([, y]) => y)
+        expect(Math.min(...heights(false))).toBeCloseTo(0, 2)
+        expect(Math.min(...heights(true))).toBeCloseTo(7, 2)
+        expect(Math.max(...heights(true))).toBeCloseTo(12, 2)
+    })
+
+    it('splits large cities into compact chunks that 16-bit indices can address', () => {
+        const city = Array.from({ length: 10_000 }, (_, i) => building({ outer: box((i % 100) * 20, Math.floor(i / 100) * 20, 10) }))
+        const { chunks } = buildChunks(city)
+        expect(chunks.length).toBeGreaterThan(1)
+        expect(chunks.reduce((n, c) => n + c.vertices.length / 4, 0)).toBe(80_000)
+        for (const { vertices, indices, halfSize } of chunks) {
+            expect(vertices.length / 4).toBeLessThanOrEqual(65535)
+            expect(indices.reduce((a, b) => Math.max(a, b), 0)).toBe(vertices.length / 4 - 1)
+            expect(Math.max(...halfSize)).toBeLessThan(1000)
+        }
+    })
+
+    it('handles an empty city', () => {
+        expect(buildChunks([])).toEqual({ chunks: [], verticalScale: 1 })
+    })
+})
+
+describe('exports', () => {
+    const model = modelOf(building({ elevation: 7 }), building({ outer: box(50, 0, 10), elevation: 3 }))
+    const text = (format: 'gltf' | 'obj') => [...EXPORTERS[format].write(model, true)].join('')
+
+    it('puts the lowest point at zero', () => {
+        const heights = exportPositions(model, true).flatMap((p) => [...p].filter((_, i) => i % 3 === 1))
+        expect(Math.min(...heights)).toBe(0)
+        expect(Math.max(...heights)).toBeCloseTo(9, 2)
+    })
+
+    it('writes a valid glTF whose accessors fit their buffer', () => {
+        const gltf = JSON.parse(text('gltf'))
+        const buffer = Buffer.from(gltf.buffers[0].uri.split(',')[1], 'base64')
+        expect(buffer.length).toBe(gltf.buffers[0].byteLength)
+        const { attributes, indices } = gltf.meshes[0].primitives[0]
+        const view = gltf.bufferViews[gltf.accessors[attributes.POSITION].bufferView]
+        expect(view.byteLength).toBe(gltf.accessors[attributes.POSITION].count * 12)
+        expect(gltf.accessors[attributes.POSITION].min[1]).toBe(0)
+        expect(gltf.accessors[indices].count).toBe(model.chunks[0].indices.length)
+    })
+
+    it('writes a binary STL with unit normals', () => {
+        const stl = Buffer.concat([...EXPORTERS.stl.write(model, true)] as Buffer[])
+        const count = stl.readUInt32LE(80)
+        expect(count).toBe(triangles(model).length)
+        expect(stl.length).toBe(84 + 50 * count)
+        for (let i = 0; i < count; i++) {
+            const normal = [0, 4, 8].map((k) => stl.readFloatLE(84 + i * 50 + k))
+            expect(Math.hypot(...normal)).toBeCloseTo(1, 4)
+        }
+    })
+
+    it('writes OBJ faces that refer to existing vertices', () => {
+        const lines = text('obj').split('\n')
+        const vertices = lines.filter((l) => l.startsWith('v ')).length
+        const used = lines.filter((l) => l.startsWith('f ')).flatMap((l) => l.split(' ').slice(1).map(Number))
+        expect(Math.min(...used)).toBe(1)
+        expect(Math.max(...used)).toBe(vertices)
+    })
+})
