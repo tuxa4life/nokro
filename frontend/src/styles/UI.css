@@ -82,3 +82,8 @@
     outline: 2px solid rgba(0, 123, 255, 0.85);
     outline-offset: 1px;
 }
+
+.ui-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}

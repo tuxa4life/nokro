@@ -1,32 +1,26 @@
 {
-  "name": "osm-city-builder",
-  "version": "0.1.0",
+  "name": "atlas3d",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
-  "dependencies": {
-    "axios": "^1.12.2",
-    "leaflet": "^1.9.4",
-    "react": "^19.2.0",
-    "react-dom": "^19.2.0",
-    "react-leaflet": "^5.0.0",
-    "three": "^0.180.0"
-  },
-  "devDependencies": {
-    "@vitejs/plugin-react": "^4.3.4",
-    "vite": "^6.0.7",
-    "vite-plugin-svgr": "^4.3.0",
-    "vitest": "^3.0.5",
-    "typescript": "^7.1.2"
-  },
-  "scripts": {
-    "start": "vite",
-    "dev": "vite",
-    "build": "vite build",
-    "preview": "vite preview",
-    "test": "vitest run"
+  "engines": {
+    "node": ">=22.18"
   },
   "workspaces": [
     "shared",
-    "backend"
-  ]
+    "backend",
+    "frontend"
+  ],
+  "scripts": {
+    "start": "npm run dev",
+    "dev": "concurrently --kill-others --names backend,frontend --prefix-colors blue,green \"npm run dev -w backend\" \"npm run dev -w frontend\"",
+    "build": "npm run build -w frontend",
+    "test": "npm run test --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present"
+  },
+  "devDependencies": {
+    "concurrently": "^10.1.0",
+    "typescript": "^7.1.2",
+    "vitest": "^3.2.4"
+  }
 }
