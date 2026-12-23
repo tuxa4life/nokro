@@ -1,12 +1,22 @@
 import { createApp } from './app.ts'
+import { AreaModels } from './areas/areaModels.ts'
+import { BuildCache } from './cache/buildCache.ts'
+import { DiskCache } from './cache/diskCache.ts'
 import { config } from './config.ts'
-import { buildModel } from './models/buildModel.ts'
-import { ModelStore } from './models/modelStore.ts'
+import { findBuilding } from './osm/findBuilding.ts'
+import { TerrainSource } from './providers/elevation.ts'
+import { BuildingTiles } from './tiles/buildingTiles.ts'
 
-const store = new ModelStore(buildModel, config.cacheBytes)
-const app = createApp(store, { level: process.env.LOG_LEVEL ?? 'info' })
+const disk = new DiskCache(config.cacheDir, config.cacheBytes, config.cacheMs)
+const builds = new BuildCache(disk)
+const terrain = new TerrainSource(disk)
+const app = createApp(
+    { terrain, buildings: new BuildingTiles(builds, terrain), areas: new AreaModels(builds, terrain), findBuilding },
+    // Flying around makes hundreds of requests, so by default only problems are logged.
+    { level: process.env.LOG_LEVEL ?? 'warn' },
+)
 
-await app.listen({ host: config.host, port: config.port })
+console.log(`API listening on ${await app.listen({ host: config.host, port: config.port })}`)
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     process.once(signal, () => void app.close().then(() => process.exit(0)))

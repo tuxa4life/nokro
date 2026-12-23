@@ -48,29 +48,29 @@ const queryOnce = async (url: string, query: string, signal: AbortSignal): Promi
 }
 
 /** Runs an Overpass query, retrying with backoff and rotating servers while they are busy. */
-export const queryOverpass = (
+export const queryOverpass = async (
     query: string,
     { signal, onProgress }: { signal: AbortSignal; onProgress: (message: string) => void },
-): Promise<OsmElement[]> =>
-    withSlot(signal, async () => {
-        for (let attempt = 0; ; attempt++) {
-            try {
-                return await queryOnce(config.overpassUrls[attempt % config.overpassUrls.length], query, signal)
-            } catch (error) {
-                signal.throwIfAborted()
-                // fetch() reports network failures as TypeError and our timeout as TimeoutError.
-                const retryable =
-                    error instanceof OverpassBusyError ||
-                    error instanceof TypeError ||
-                    (error instanceof DOMException && error.name === 'TimeoutError')
-                if (!retryable) throw error
-                if (attempt + 1 >= MAX_ATTEMPTS) {
-                    throw new PublicError(503, 'The map data servers are overloaded. Please try again in a few minutes.')
-                }
-                const delay = BASE_DELAY_MS * 2 ** attempt
-                onProgress(`Map data server is busy. Retrying in ${delay / 1000}s...`)
-                await sleep(delay, undefined, { signal })
-                onProgress('Fetching buildings...')
+): Promise<OsmElement[]> => {
+    for (let attempt = 0; ; attempt++) {
+        const url = config.overpassUrls[attempt % config.overpassUrls.length]
+        try {
+            return await withSlot(signal, () => queryOnce(url, query, signal))
+        } catch (error) {
+            signal.throwIfAborted()
+            // fetch() reports network failures as TypeError and our timeout as TimeoutError.
+            const retryable =
+                error instanceof OverpassBusyError ||
+                error instanceof TypeError ||
+                (error instanceof DOMException && error.name === 'TimeoutError')
+            if (!retryable) throw error
+            if (attempt + 1 >= MAX_ATTEMPTS) {
+                throw new PublicError(503, 'The map data servers are overloaded. Please try again in a few minutes.')
             }
+            const delay = BASE_DELAY_MS * 2 ** attempt
+            onProgress(`Map data server is busy. Retrying in ${delay / 1000}s...`)
+            await sleep(delay, undefined, { signal })
+            onProgress('Fetching buildings...')
         }
-    })
+    }
+}

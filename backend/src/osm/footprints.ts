@@ -1,3 +1,4 @@
+import type { BuildingInfo } from '@atlas/shared'
 import earcut from 'earcut'
 import { assembleRings, cleanRing, pointInRing, signedArea, type Point, type Ring } from '../geo/polygon.ts'
 
@@ -25,10 +26,19 @@ export interface Footprint {
     /** Height above ground where the solid starts (0 unless it floats) and ends. */
     base: number
     top: number
-    /** A `building:part`: detail of a larger building. */
+    /** Detail of the larger building around it, if there is one. */
     isPart: boolean
-    /** For parts: the whole building's outline, so all its parts share one ground level. */
-    site?: Ring
+}
+
+export interface OsmFootprint extends Footprint {
+    source: OsmElement
+}
+
+export interface Building<F extends Footprint = Footprint> {
+    /** The whole building: where it stands and what it is called. */
+    outline: F
+    /** What to draw: the outline itself, or the parts it was mapped in. */
+    solids: F[]
 }
 
 /** Assumed when a building has neither a height nor a number of levels. */
@@ -91,7 +101,7 @@ const squareAround = (lon: number, lat: number): Ring => {
 
 const isBuilding = (value: string | undefined) => value !== undefined && value !== 'no'
 
-export const parseFootprints = (elements: OsmElement[]): Footprint[] => {
+export const parseFootprints = (elements: OsmElement[]): OsmFootprint[] => {
     // Older mapping tags both a multipolygon and its outline as the building.
     // Keep the relation, which knows about the courtyards.
     const coveredWays = new Set<number>()
@@ -100,7 +110,7 @@ export const parseFootprints = (elements: OsmElement[]): Footprint[] => {
         for (const member of members ?? []) if (member.role !== 'inner') coveredWays.add(member.ref)
     }
 
-    const footprints: Footprint[] = []
+    const footprints: OsmFootprint[] = []
     for (const element of elements) {
         const tags = element.tags ?? {}
         const isWhole = isBuilding(tags.building)
@@ -108,7 +118,7 @@ export const parseFootprints = (elements: OsmElement[]): Footprint[] => {
         if (!isWhole && !isPart) continue
 
         const add = (outer: Ring, holes: Ring[] = []) =>
-            footprints.push({ outer, holes, ...heightsOf(tags), isPart })
+            footprints.push({ outer, holes, ...heightsOf(tags), isPart, source: element })
 
         if (element.type === 'relation') {
             for (const { outer, holes } of relationShapes(element)) add(outer, holes)
@@ -136,71 +146,88 @@ const GRID_CELL_DEGREES = 0.005
 const PART_COVERAGE_TO_REPLACE = 0.75
 
 /**
- * Where a building is mapped in detail as `building:part`s, the parts replace
- * its outline (Simple 3D Buildings). Drawing both would bury the detail inside a
- * plain box. The outline stays when the parts cover only some of it, for example
- * a church where just the tower was mapped.
+ * Collects each building with its parts. Where they map it in detail,
+ * they replace its outline (Simple 3D Buildings): drawing both would bury the
+ * detail inside a plain box. The outline stays when the parts cover only some of
+ * it, for example a church where just the tower was mapped.
  */
-export const resolveParts = (footprints: Footprint[]): Footprint[] => {
-    const parts = footprints.filter((f) => f.isPart)
-    if (parts.length === 0) return footprints
+export const groupBuildings = <F extends Footprint>(footprints: F[]): Building<F>[] => {
+    const buildings = footprints.filter((f) => !f.isPart).map((outline): Building<F> => ({ outline, solids: [] }))
 
     const cell = (degrees: number) => Math.floor(degrees / GRID_CELL_DEGREES)
-    const outlinesByCell = new Map<string, Footprint[]>()
-    const addToCell = (key: string, outline: Footprint) => {
-        const found = outlinesByCell.get(key)
-        if (found) found.push(outline)
-        else outlinesByCell.set(key, [outline])
-    }
     const partCells = new Set<string>()
-    const located = parts.map((part) => {
-        const point = interiorPoint(part.outer)
-        const key = `${cell(point[0])},${cell(point[1])}`
-        partCells.add(key)
-        return { part, point, key }
-    })
-    for (const outline of footprints) {
-        if (outline.isPart) continue
-        const lons = outline.outer.map((p) => cell(p[0]))
-        const lats = outline.outer.map((p) => cell(p[1]))
+    const parts = footprints
+        .filter((f) => f.isPart)
+        .map((part) => {
+            const point = interiorPoint(part.outer)
+            const key = `${cell(point[0])},${cell(point[1])}`
+            partCells.add(key)
+            return { part, point, key }
+        })
+    const byCell = new Map<string, Building<F>[]>()
+    for (const building of partCells.size > 0 ? buildings : []) {
+        const lons = building.outline.outer.map((p) => cell(p[0]))
+        const lats = building.outline.outer.map((p) => cell(p[1]))
         for (let x = Math.min(...lons); x <= Math.max(...lons); x++) {
             for (let y = Math.min(...lats); y <= Math.max(...lats); y++) {
                 const key = `${x},${y}`
-                if (partCells.has(key)) addToCell(key, outline)
+                if (!partCells.has(key)) continue
+                const found = byCell.get(key)
+                if (found) found.push(building)
+                else byCell.set(key, [building])
             }
         }
     }
 
-    const coveredArea = new Map<Footprint, number>()
-    for (const { part, point, key } of located) {
-        const outline = outlinesByCell.get(key)?.find((o) => pointInRing(point, o.outer))
-        if (!outline) continue
-        part.site = outline.outer
+    const alone: Building<F>[] = []
+    for (const { part, point, key } of parts) {
+        const whole = byCell.get(key)?.find(({ outline }) => pointInRing(point, outline.outer))
+        if (whole) whole.solids.push(part)
+        else alone.push({ outline: part, solids: [part] })
+    }
+    for (const { outline, solids } of buildings) {
         // Raised parts sit on top of others, so counting them would overstate
         // how much of the ground plan is covered.
-        if (part.base === 0) {
-            coveredArea.set(outline, (coveredArea.get(outline) ?? 0) + Math.abs(signedArea(part.outer)))
-        }
+        const covered = solids.reduce((sum, p) => sum + (p.base === 0 ? Math.abs(signedArea(p.outer)) : 0), 0)
+        if (covered < PART_COVERAGE_TO_REPLACE * Math.abs(signedArea(outline.outer))) solids.push(outline)
     }
-    return footprints.filter((f) => {
-        const covered = coveredArea.get(f)
-        return covered === undefined || covered < PART_COVERAGE_TO_REPLACE * Math.abs(signedArea(f.outer))
-    })
+    return [...buildings, ...alone]
 }
 
-/** Keeps the `limit` footprints nearest the middle, so a cut leaves a compact city. */
-export const keepCentral = (footprints: Footprint[], limit: number): Footprint[] => {
-    if (footprints.length <= limit) return footprints
+/** Keeps the `limit` buildings nearest the middle, so a cut leaves a compact city. */
+export const keepCentral = (buildings: Building[], limit: number): Building[] => {
+    if (buildings.length <= limit) return buildings
     const median = (values: number[]) => values.sort((a, b) => a - b)[values.length >> 1]
-    const lon = median(footprints.map((f) => f.outer[0][0]))
-    const lat = median(footprints.map((f) => f.outer[0][1]))
+    const lon = median(buildings.map((b) => b.outline.outer[0][0]))
+    const lat = median(buildings.map((b) => b.outline.outer[0][1]))
     const lonScale = Math.cos((lat * Math.PI) / 180)
-    return footprints
-        .map((footprint) => {
-            const [x, y] = footprint.outer[0]
-            return { footprint, distance: Math.hypot((x - lon) * lonScale, y - lat) }
+    return buildings
+        .map((building) => {
+            const [x, y] = building.outline.outer[0]
+            return { building, distance: Math.hypot((x - lon) * lonScale, y - lat) }
         })
         .sort((a, b) => a.distance - b.distance)
         .slice(0, limit)
-        .map(({ footprint }) => footprint)
+        .map(({ building }) => building)
+}
+
+/** What a visitor may want to know about a building. */
+export const describeBuilding = ({ outline, solids }: Building<OsmFootprint>): BuildingInfo => {
+    const { type, id, tags = {} } = outline.source
+    const kind = tags.building ?? tags['building:part']
+    const street = tags['addr:street'] ?? tags['addr:place']
+    // The tallest part decides the height, so it also says where that comes from.
+    const tallest = solids.reduce((a, b) => (b.top > a.top ? b : a))
+    const levels = parseLevels(tags['building:levels'] ?? tallest.source.tags?.['building:levels'])
+    const measured = parseMetres(tallest.source.tags?.height) !== undefined
+    return {
+        osm: `${type}/${id}`,
+        name: tags['name:en'] ?? tags.name,
+        kind: kind === 'yes' ? undefined : kind?.replaceAll('_', ' '),
+        address: street && [street, tags['addr:housenumber']].filter(Boolean).join(' '),
+        height: Math.round(tallest.top * 10) / 10,
+        heightSource: measured ? 'measured' : levels ? 'levels' : 'assumed',
+        levels,
+        built: tags.start_date,
+    }
 }

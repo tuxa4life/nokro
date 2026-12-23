@@ -1,6 +1,5 @@
 // Scene frame used by every coordinate below: Y is up, north is +Z and east is
-// -X (a right-handed frame, so nothing is mirrored). The model is centred on
-// the origin.
+// -X (a right-handed frame, so nothing is mirrored).
 
 /**
  * A spatially compact group of buildings, drawn with one draw call so that
@@ -20,36 +19,23 @@ export interface MeshChunk {
      */
     vertices: Int16Array
     indices: Uint16Array
-}
-
-/** Slippy-map tiles that cover the ground exactly, edge to edge. */
-export interface TilePlan {
-    zoom: number
-    xMin: number
-    yMin: number
-    columns: number
-    rows: number
-}
-
-export interface Ground {
-    center: [number, number]
-    size: [number, number]
-    /** The ground is a grid of segments x segments cells. */
-    segments: number
-    /** (segments + 1)^2 heights in scene units, row by row from the north-west. */
-    heights: Float32Array
-    tiles: TilePlan
+    /** Where each building begins in `indices`; it ends where the next one begins. */
+    buildingStarts: Uint32Array
 }
 
 export interface CityModel {
-    key: string
     buildingCount: number
     /** Things the user should know, e.g. that buildings were left out. */
     notices: string[]
     verticalScale: number
     chunks: MeshChunk[]
-    ground: Ground | null
 }
 
 export const VERTEX_STRIDE = 4
 export const INT16_MAX = 32767
+
+/**
+ * Buildings are streamed as slippy-map tiles of this zoom, 1-2.4 km wide. Their
+ * models are centred on the tile, with x and z in tile widths and y in metres.
+ */
+export const BUILDING_ZOOM = 14

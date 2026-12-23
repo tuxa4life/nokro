@@ -2,31 +2,33 @@ import { describe, expect, it } from 'vitest'
 import { areaKey, decodeModel, encodeModel, type CityModel } from './index.ts'
 
 const model: CityModel = {
-    key: 'relation-1',
     buildingCount: 2,
     notices: ['Größe: ok'], // multi-byte text must not shift the arrays
     verticalScale: 12.5,
     chunks: [
-        // Odd index counts leave the next array needing padding.
-        { center: [1, 2], halfSize: [3, 4], yRange: [0, 9], vertices: Int16Array.of(1, -2, 3, 32767), indices: Uint16Array.of(0, 1, 65535) },
-        { center: [5, 6], halfSize: [7, 8], yRange: [-1, 2], vertices: Int16Array.of(-32767, 0, 1, 2), indices: Uint16Array.of(2) },
+        // Odd lengths leave the next array needing padding.
+        {
+            center: [1, 2],
+            halfSize: [3, 4],
+            yRange: [0, 9],
+            vertices: Int16Array.of(1, -2, 3, 32767),
+            indices: Uint16Array.of(0, 1, 65535),
+            buildingStarts: Uint32Array.of(0),
+        },
+        {
+            center: [5, 6],
+            halfSize: [7, 8],
+            yRange: [-1, 2],
+            vertices: Int16Array.of(-32767, 0, 1, 2),
+            indices: Uint16Array.of(2),
+            buildingStarts: Uint32Array.of(0, 70_000, 80_000),
+        },
     ],
-    ground: {
-        center: [0, 0],
-        size: [10, 20],
-        segments: 1,
-        heights: Float32Array.of(0.5, -1, 2, 3),
-        tiles: { zoom: 14, xMin: 1, yMin: 2, columns: 3, rows: 4 },
-    },
 }
 
 describe('model codec', () => {
     it('returns exactly what was encoded', () => {
         expect(decodeModel(encodeModel(model).buffer)).toEqual(model)
-    })
-
-    it('supports a model without ground', () => {
-        expect(decodeModel(encodeModel({ ...model, ground: null }).buffer).ground).toBeNull()
     })
 
     it('rejects anything that is not a model', () => {

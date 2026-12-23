@@ -3,24 +3,15 @@ import { describe, expect, it } from 'vitest'
 import { EXPORTERS } from '../export/index.ts'
 import { chunkPositions, exportPositions } from '../export/positions.ts'
 import type { Ring } from '../geo/polygon.ts'
-import { buildChunks, type SceneBuilding } from './buildings.ts'
+import { buildChunks, type SceneBuilding, type Solid } from './buildings.ts'
 
 const box = (x: number, z: number, size: number): Ring => [[x, z], [x + size, z], [x + size, z + size], [x, z + size]]
-const building = (overrides: Partial<SceneBuilding> = {}): SceneBuilding => ({
-    outer: box(0, 0, 10),
-    holes: [],
-    base: 0,
-    top: 5,
-    elevation: 0,
-    ...overrides,
+const solid = (overrides: Partial<Solid> = {}): Solid => ({ outer: box(0, 0, 10), holes: [], base: 0, top: 5, ...overrides })
+const building = ({ elevation = 0, ...overrides }: Partial<Solid> & { elevation?: number } = {}): SceneBuilding => ({
+    elevation,
+    solids: [solid(overrides)],
 })
-const modelOf = (...buildings: SceneBuilding[]): CityModel => ({
-    key: 'test',
-    buildingCount: buildings.length,
-    notices: [],
-    ...buildChunks(buildings),
-    ground: null,
-})
+const modelOf = (...buildings: SceneBuilding[]): CityModel => ({ notices: [], ...buildChunks([buildings]) })
 
 type Vec = [number, number, number]
 const triangles = (model: CityModel, elevated = false): [Vec, Vec, Vec][] =>
@@ -62,7 +53,7 @@ describe('buildChunks', () => {
 
     it('splits large cities into compact chunks that 16-bit indices can address', () => {
         const city = Array.from({ length: 10_000 }, (_, i) => building({ outer: box((i % 100) * 20, Math.floor(i / 100) * 20, 10) }))
-        const { chunks } = buildChunks(city)
+        const { chunks } = buildChunks([city])
         expect(chunks.length).toBeGreaterThan(1)
         expect(chunks.reduce((n, c) => n + c.vertices.length / 4, 0)).toBe(80_000)
         for (const { vertices, indices, halfSize } of chunks) {
@@ -72,8 +63,22 @@ describe('buildChunks', () => {
         }
     })
 
+    it('keeps groups apart', () => {
+        const { chunks, buildingCount } = buildChunks([[building(), building()], [], [building()]])
+        expect(chunks.map((c) => c.buildingStarts.length)).toEqual([2, 1])
+        expect(buildingCount).toBe(3)
+    })
+
+    it('records which triangles belong to which building', () => {
+        const tower: SceneBuilding = { elevation: 0, solids: [solid(), solid({ base: 5, top: 30 })] }
+        const [chunk] = buildChunks([[building(), tower, building()]]).chunks
+        // A box has 12 triangles, so 36 indices; the tower is two boxes.
+        expect([...chunk.buildingStarts]).toEqual([0, 36, 108])
+        expect(chunk.indices).toHaveLength(144)
+    })
+
     it('handles an empty city', () => {
-        expect(buildChunks([])).toEqual({ chunks: [], verticalScale: 1 })
+        expect(buildChunks([])).toEqual({ buildingCount: 0, chunks: [], verticalScale: 1 })
     })
 })
 

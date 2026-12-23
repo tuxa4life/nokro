@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { Point } from '../geo/polygon.ts'
-import { keepCentral, parseFootprints, parseMetres, resolveParts, type OsmElement } from './footprints.ts'
+import { describeBuilding, groupBuildings, keepCentral, parseFootprints, parseMetres, type OsmElement } from './footprints.ts'
 import { buildingsQuery } from './query.ts'
 
 const geometry = (points: number[][]) => points.map(([lon, lat]) => ({ lon, lat }))
@@ -13,24 +12,10 @@ const way = (id: number, points: number[][], tags: Record<string, string> = { bu
 })
 
 describe('buildingsQuery', () => {
-    it('measures every `around` from the place itself, not from earlier results', () => {
-        const query = buildingsQuery({ type: 'node', id: 77, radius: 2000 })
-        expect(query).toContain('node(77)->.place;')
-        expect(query.match(/around/g)).toHaveLength(5)
-        expect(query.match(/around\.place:2000/g)).toHaveLength(5)
-    })
-
-    it('offsets relation ids into the area id space', () => {
-        expect(buildingsQuery({ type: 'relation', id: 123 })).toContain('area:3600000123')
-    })
-
-    it('turns a way into a search area', () => {
-        expect(buildingsQuery({ type: 'way', id: 55 })).toContain('way(55);map_to_area->.place;')
-    })
-
     it('orders an area as south, west, north, east', () => {
-        const bounds = { south: 1, west: 2, north: 3, east: 4 }
-        expect(buildingsQuery({ type: 'area', bounds })).toContain("way['building'](1,2,3,4)")
+        const query = buildingsQuery({ south: 1, west: 2, north: 3, east: 4 }, 90)
+        expect(query).toContain("way['building'](1.000000,2.000000,3.000000,4.000000)")
+        expect(query).toContain('[timeout:90]')
     })
 })
 
@@ -123,32 +108,77 @@ describe('parseFootprints', () => {
     })
 })
 
-describe('resolveParts', () => {
+describe('groupBuildings', () => {
     const E = 1e-4 // about 10 m
     const outline = way(1, box(0, 0, 10 * E), { building: 'yes', height: '50' })
     const part = (id: number, points: number[][], tags = {}) => way(id, points, { 'building:part': 'yes', ...tags })
     const half = (x: number) => [[x, 0], [x + 5 * E, 0], [x + 5 * E, 10 * E], [x, 10 * E], [x, 0]]
+    const group = (...elements: OsmElement[]) =>
+        groupBuildings(parseFootprints(elements)).map((b) => ({ id: b.outline.source.id, drawn: b.solids.map((s) => s.source.id) }))
 
     it('replaces an outline that its parts cover', () => {
-        const result = resolveParts(parseFootprints([outline, part(2, half(0)), part(3, half(5 * E))]))
-        expect(result).toHaveLength(2)
-        expect(result.every((f) => f.isPart && f.site)).toBe(true)
+        expect(group(outline, part(2, half(0)), part(3, half(5 * E)))).toEqual([{ id: 1, drawn: [2, 3] }])
     })
 
     it('keeps an outline when only a detail is mapped', () => {
-        expect(resolveParts(parseFootprints([outline, part(2, box(0, 0, 2 * E))]))).toHaveLength(2)
+        expect(group(outline, part(2, box(0, 0, 2 * E)))).toEqual([{ id: 1, drawn: [2, 1] }])
     })
 
     it('does not count raised parts as covering the ground plan', () => {
         const raised = part(2, box(0, 0, 10 * E), { min_height: '20', height: '30' })
-        expect(resolveParts(parseFootprints([outline, raised]))).toHaveLength(2)
+        expect(group(outline, raised)).toEqual([{ id: 1, drawn: [2, 1] }])
+    })
+
+    it('draws a part without a building around it on its own', () => {
+        expect(group(outline, part(2, box(1, 1, E)))).toEqual([{ id: 1, drawn: [1] }, { id: 2, drawn: [2] }])
     })
 })
 
 describe('keepCentral', () => {
     it('keeps the buildings nearest the middle', () => {
-        const at = (x: number) => ({ outer: [[x, 0], [x + 1, 0], [x, 1]] as Point[], holes: [], base: 0, top: 9, isPart: false })
-        const kept = keepCentral([at(-50), at(-1), at(0), at(1), at(50)], 3)
-        expect(kept.map((f) => f.outer[0][0]).sort((a, b) => a - b)).toEqual([-1, 0, 1])
+        const buildings = groupBuildings(parseFootprints([-50, -1, 0, 1, 50].map((x, i) => way(i, box(x, 0, 0.5)))))
+        const kept = keepCentral(buildings, 3)
+        expect(kept.map((b) => b.outline.outer[0][0]).sort((a, b) => a - b)).toEqual([-1, 0, 1])
+    })
+})
+
+describe('describeBuilding', () => {
+    const describeTags = (tags: Record<string, string>) =>
+        describeBuilding(groupBuildings(parseFootprints([way(7, box(0, 0, 1), tags)]))[0])
+
+    it('collects what is known', () => {
+        const tags = {
+            building: 'train_station',
+            name: 'სადგური',
+            'name:en': 'Station',
+            'addr:street': 'Main Street',
+            'addr:housenumber': '5a',
+            height: '21.34',
+            'building:levels': '4',
+            start_date: '1952',
+        }
+        expect(describeTags(tags)).toEqual({
+            osm: 'way/7',
+            name: 'Station',
+            kind: 'train station',
+            address: 'Main Street 5a',
+            height: 21.3,
+            heightSource: 'measured',
+            levels: 4,
+            built: '1952',
+        })
+    })
+
+    it('takes the height from the tallest part', () => {
+        const tower = way(8, box(0, 0, 1), { 'building:part': 'yes', 'building:levels': '18' })
+        const [mall] = groupBuildings(parseFootprints([way(7, box(0, 0, 1), { building: 'retail' }), tower]))
+        expect(describeBuilding(mall)).toMatchObject({ osm: 'way/7', height: 54, heightSource: 'levels', levels: 18 })
+    })
+
+    it('says when the height is only an assumption', () => {
+        expect(describeTags({ building: 'yes', 'building:levels': '5' })).toMatchObject({ height: 15, heightSource: 'levels' })
+        const unknown = describeTags({ building: 'yes' })
+        expect(unknown).toMatchObject({ height: 9, heightSource: 'assumed' })
+        expect(unknown.kind).toBeUndefined()
     })
 })

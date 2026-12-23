@@ -1,14 +1,19 @@
 import earcut from 'earcut'
-import { INT16_MAX, VERTEX_STRIDE, type MeshChunk } from '@atlas/shared'
+import { INT16_MAX, VERTEX_STRIDE, type CityModel, type MeshChunk } from '@atlas/shared'
 import { signedArea, type Ring } from '../geo/polygon.ts'
 
-/** A building in scene units, ready to extrude. Ring points are [x, z]. */
-export interface SceneBuilding {
+/** Ring points are [x, z], all in scene units. */
+export interface Solid {
     outer: Ring
     holes: Ring[]
     base: number
     top: number
+}
+
+/** A building ready to extrude. */
+export interface SceneBuilding {
     elevation: number
+    solids: Solid[]
 }
 
 // Small enough for 16-bit indices, and a city becomes a few dozen chunks: few
@@ -16,7 +21,9 @@ export interface SceneBuilding {
 const MAX_CHUNK_VERTICES = 32768
 const MAX_VERTICES = 65535
 
-const vertexCount = (b: SceneBuilding) => 2 * b.holes.reduce((n, hole) => n + hole.length, b.outer.length)
+const solidVertices = ({ outer, holes }: Solid) => 2 * holes.reduce((n, hole) => n + hole.length, outer.length)
+const vertexCount = ({ solids }: SceneBuilding) => solids.reduce((n, solid) => n + solidVertices(solid), 0)
+const anchor = ({ solids }: SceneBuilding) => solids[0].outer[0]
 
 /** Splits buildings into spatially compact groups by halving the longer side. */
 const partition = (buildings: SceneBuilding[]): SceneBuilding[][] => {
@@ -26,14 +33,14 @@ const partition = (buildings: SceneBuilding[]): SceneBuilding[][] => {
     const span = (axis: 0 | 1) => {
         let min = Infinity
         let max = -Infinity
-        for (const { outer } of buildings) {
-            min = Math.min(min, outer[0][axis])
-            max = Math.max(max, outer[0][axis])
+        for (const building of buildings) {
+            min = Math.min(min, anchor(building)[axis])
+            max = Math.max(max, anchor(building)[axis])
         }
         return max - min
     }
     const axis = span(0) >= span(1) ? 0 : 1
-    const sorted = buildings.toSorted((a, b) => a.outer[0][axis] - b.outer[0][axis])
+    const sorted = buildings.toSorted((a, b) => anchor(a)[axis] - anchor(b)[axis])
     const middle = sorted.length >> 1
     return [...partition(sorted.slice(0, middle)), ...partition(sorted.slice(middle))]
 }
@@ -44,15 +51,17 @@ const wound = (ring: Ring, clockwise: boolean): Ring => (signedArea(ring) < 0 ==
 const buildChunk = (buildings: SceneBuilding[], verticalScale: number): MeshChunk => {
     let [minX, minZ, maxX, maxZ] = [Infinity, Infinity, -Infinity, -Infinity]
     let [minY, maxY] = [Infinity, -Infinity]
-    for (const { outer, base, top, elevation } of buildings) {
-        for (const [x, z] of outer) {
-            if (x < minX) minX = x
-            if (x > maxX) maxX = x
-            if (z < minZ) minZ = z
-            if (z > maxZ) maxZ = z
+    for (const { solids, elevation } of buildings) {
+        for (const { outer, base, top } of solids) {
+            for (const [x, z] of outer) {
+                if (x < minX) minX = x
+                if (x > maxX) maxX = x
+                if (z < minZ) minZ = z
+                if (z > maxZ) maxZ = z
+            }
+            minY = Math.min(minY, base, base + elevation)
+            maxY = Math.max(maxY, top, top + elevation)
         }
-        minY = Math.min(minY, base, base + elevation)
-        maxY = Math.max(maxY, top, top + elevation)
     }
     const center: [number, number] = [(minX + maxX) / 2, (minZ + maxZ) / 2]
     const halfSize: [number, number] = [(maxX - minX) / 2, (maxZ - minZ) / 2]
@@ -62,7 +71,7 @@ const buildChunk = (buildings: SceneBuilding[], verticalScale: number): MeshChun
     const quantise = (value: number, scale: number) => Math.round((value / scale) * INT16_MAX)
     let next = 0
 
-    for (const { outer, holes, base, top, elevation } of buildings) {
+    const addSolid = ({ outer, holes, base, top }: Solid, elevation: number) => {
         // Clockwise outlines and counter-clockwise courtyards make every wall
         // built below face away from the solid.
         const rings = [wound(outer, true), ...holes.map((hole) => wound(hole, false))]
@@ -108,17 +117,34 @@ const buildChunk = (buildings: SceneBuilding[], verticalScale: number): MeshChun
         }
     }
 
-    return { center, halfSize, yRange: [minY, maxY], vertices, indices: Uint16Array.from(indices) }
+    const buildingStarts = new Uint32Array(buildings.length)
+    for (const [i, { solids, elevation }] of buildings.entries()) {
+        buildingStarts[i] = indices.length
+        for (const solid of solids) addSolid(solid, elevation)
+    }
+    return {
+        center,
+        halfSize,
+        yRange: [minY, maxY],
+        vertices,
+        indices: Uint16Array.from(indices),
+        buildingStarts,
+    }
 }
 
-export const buildChunks = (input: SceneBuilding[]): { chunks: MeshChunk[]; verticalScale: number } => {
-    const buildings = input.filter((b) => vertexCount(b) <= MAX_VERTICES)
-    if (buildings.length === 0) return { chunks: [], verticalScale: 1 }
+/** Turns buildings into meshes. Groups are kept apart, and split further where they are too large. */
+export const buildChunks = (input: SceneBuilding[][]): Pick<CityModel, 'buildingCount' | 'chunks' | 'verticalScale'> => {
+    const groups = input
+        .map((buildings) => buildings.filter((b) => vertexCount(b) <= MAX_VERTICES))
+        .filter((buildings) => buildings.length > 0)
 
     let verticalScale = 0
-    for (const { top, elevation } of buildings) verticalScale = Math.max(verticalScale, top, Math.abs(elevation))
+    for (const { elevation, solids } of groups.flat()) {
+        for (const { top } of solids) verticalScale = Math.max(verticalScale, top, Math.abs(elevation))
+    }
     return {
-        chunks: partition(buildings).map((group) => buildChunk(group, verticalScale)),
-        verticalScale,
+        buildingCount: groups.reduce((n, buildings) => n + buildings.length, 0),
+        chunks: groups.flatMap(partition).map((group) => buildChunk(group, verticalScale)),
+        verticalScale: verticalScale || 1,
     }
 }

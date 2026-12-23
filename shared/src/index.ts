@@ -1,3 +1,5 @@
 export * from './api.ts'
-export * from './model.ts'
 export * from './codec.ts'
+export * from './geo.ts'
+export * from './model.ts'
+export * from './terrain.ts'

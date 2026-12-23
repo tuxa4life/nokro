@@ -3,10 +3,6 @@ import { createContext, useCallback, useContext, useMemo, useRef, useState, type
 const FADE_OUT_MS = 500
 
 interface ErrorContextValue {
-    loaderState: boolean
-    loaderMessage: string
-    setLoaderState: (visible: boolean) => void
-    setLoaderMessage: (message: string) => void
     error: boolean
     errorMessage: string
     errorAnimation: boolean
@@ -19,8 +15,6 @@ export const ErrorProvider = ({ children }: { children: ReactNode }) => {
     const [errorMessage, setErrorMessage] = useState('')
     const [error, setError] = useState(false)
     const [errorAnimation, setErrorAnimation] = useState(false)
-    const [loaderMessage, setLoaderMessage] = useState('')
-    const [loaderState, setLoaderState] = useState(false)
 
     // One timer for both the countdown and the fade-out, so that a new message
     // replaces whatever stage the previous one was in.
@@ -39,17 +33,8 @@ export const ErrorProvider = ({ children }: { children: ReactNode }) => {
     }, [])
 
     const value = useMemo(
-        () => ({
-            loaderState,
-            loaderMessage,
-            setLoaderState,
-            setLoaderMessage,
-            error,
-            errorMessage,
-            errorAnimation,
-            showError,
-        }),
-        [loaderState, loaderMessage, error, errorMessage, errorAnimation, showError],
+        () => ({ error, errorMessage, errorAnimation, showError }),
+        [error, errorMessage, errorAnimation, showError],
     )
     return <ErrorContext.Provider value={value}>{children}</ErrorContext.Provider>
 }

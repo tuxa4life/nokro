@@ -1,4 +1,16 @@
-import { decodeModel, type CityModel, type ErrorBody, type ExportFormat, type ModelEvent, type Place } from '@atlas/shared'
+import {
+    decodeModel,
+    MODEL_FORMAT_VERSION,
+    unpackHeights,
+    type BuildingInfo,
+    type CityModel,
+    type ErrorBody,
+    type ExportFormat,
+    type ModelEvent,
+    type Place,
+} from '@atlas/shared'
+import type { BuildingPosition } from '../scene/pick.ts'
+import { tilePath, type Tile } from '../scene/tiles.ts'
 
 // Empty when the API is served from the same origin (or through Vite's proxy).
 const BASE_URL = import.meta.env.VITE_API_URL ?? ''
@@ -21,8 +33,22 @@ const request = async (path: string, signal?: AbortSignal): Promise<Response> =>
 export const searchPlaces = async (query: string, signal?: AbortSignal): Promise<Place[]> =>
     (await request(`/places?${new URLSearchParams({ q: query })}`, signal)).json()
 
-export const nearestPlace = async (lat: number, lon: number): Promise<Place> =>
-    (await request(`/places/nearest?${new URLSearchParams({ lat: String(lat), lon: String(lon) })}`)).json()
+export const fetchTerrain = async (tile: Tile, signal: AbortSignal): Promise<Float32Array> => {
+    const response = await request(`/terrain/${tilePath(tile)}`, signal)
+    return unpackHeights(new Uint16Array(await response.arrayBuffer()))
+}
+
+export const fetchBuildings = async (tile: Tile, signal: AbortSignal): Promise<CityModel> => {
+    // The version keeps browsers from reading an old format out of their cache.
+    const response = await request(`/buildings/${tilePath(tile)}?v=${MODEL_FORMAT_VERSION}`, signal)
+    return decodeModel(await response.arrayBuffer())
+}
+
+export const fetchBuildingInfo = async ({ lat, lon, reach }: BuildingPosition, signal: AbortSignal): Promise<BuildingInfo> => {
+    // A metre more, because the drawn corners are rounded.
+    const params = { lat: lat.toFixed(6), lon: lon.toFixed(6), reach: String(Math.ceil(reach) + 1) }
+    return (await request(`/building?${new URLSearchParams(params)}`, signal)).json()
+}
 
 /** Yields each JSON line of a streamed response as it arrives. */
 export async function* readEvents(body: ReadableStream<Uint8Array>): AsyncGenerator<ModelEvent> {
@@ -43,27 +69,32 @@ export async function* readEvents(body: ReadableStream<Uint8Array>): AsyncGenera
     }
 }
 
-/** Has the server prepare a model, then downloads it. */
-export const loadModel = async (
-    key: string,
-    { signal, onProgress }: { signal: AbortSignal; onProgress: (message: string) => void },
-): Promise<CityModel> => {
-    const path = `/models/${encodeURIComponent(key)}`
-    const events = await request(path, signal)
-    let ready = false
-    for await (const event of readEvents(events.body!)) {
-        if (event.type === 'progress') onProgress(event.message)
-        if (event.type === 'error') throw new Error(event.message)
-        if (event.type === 'ready') ready = true
-    }
-    if (!ready) throw new Error('The connection to the server was lost. Please try again.')
-
-    onProgress('Downloading the 3D model...')
-    const mesh = await request(`${path}/mesh`, signal)
-    return decodeModel(await mesh.arrayBuffer())
+interface ExportOptions {
+    key: string
+    format: ExportFormat
+    elevation: boolean
+    signal: AbortSignal
+    onProgress: (message: string) => void
 }
 
-export const exportModel = async (key: string, format: ExportFormat, elevation: boolean): Promise<Blob> => {
+/** Has the server prepare a model, then downloads it as a file. */
+export const exportArea = async ({
+    key,
+    format,
+    elevation,
+    signal,
+    onProgress,
+}: ExportOptions): Promise<{ file: Blob; notices: string[] }> => {
+    const path = `/models/${encodeURIComponent(key)}`
+    let notices: string[] | null = null
+    for await (const event of readEvents((await request(path, signal)).body!)) {
+        if (event.type === 'progress') onProgress(event.message)
+        if (event.type === 'error') throw new Error(event.message)
+        if (event.type === 'ready') notices = event.notices
+    }
+    if (!notices) throw new Error('The connection to the server was lost. Please try again.')
+
+    onProgress('Downloading the file...')
     const params = new URLSearchParams({ format, elevation: String(elevation) })
-    return (await request(`/models/${encodeURIComponent(key)}/export?${params}`)).blob()
+    return { file: await (await request(`${path}/export?${params}`, signal)).blob(), notices }
 }

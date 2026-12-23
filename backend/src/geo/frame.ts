@@ -1,27 +1,28 @@
+import { BUILDING_ZOOM, lonLatToWorld, metresPerWorldUnit, type GeoBounds } from '@atlas/shared'
 import type { Point } from './polygon.ts'
-import { lonLatToWorld, metresPerWorldUnit } from './mercator.ts'
 
-export interface LonLatBounds {
-    minLon: number
-    minLat: number
-    maxLon: number
-    maxLat: number
-}
-
-export const boundsOf = (rings: Iterable<Point[]>): LonLatBounds => {
-    const bounds = { minLon: Infinity, minLat: Infinity, maxLon: -Infinity, maxLat: -Infinity }
+export const boundsOf = (rings: Iterable<Point[]>): GeoBounds => {
+    const bounds = { south: Infinity, west: Infinity, north: -Infinity, east: -Infinity }
     for (const ring of rings) {
         for (const [lon, lat] of ring) {
-            if (lon < bounds.minLon) bounds.minLon = lon
-            if (lon > bounds.maxLon) bounds.maxLon = lon
-            if (lat < bounds.minLat) bounds.minLat = lat
-            if (lat > bounds.maxLat) bounds.maxLat = lat
+            if (lon < bounds.west) bounds.west = lon
+            if (lon > bounds.east) bounds.east = lon
+            if (lat < bounds.south) bounds.south = lat
+            if (lat > bounds.north) bounds.north = lat
         }
     }
     return bounds
 }
 
-/** Maps world coordinates into the scene (see the frame notes in shared/model.ts). */
+/** The box reaching `metres` from a point in every direction. */
+export const boundsAround = (lat: number, lon: number, metres: number): GeoBounds => {
+    const metresPerDegree = metresPerWorldUnit(0) / 360
+    const north = metres / metresPerDegree
+    const east = north / Math.cos((lat * Math.PI) / 180)
+    return { south: lat - north, west: lon - east, north: lat + north, east: lon + east }
+}
+
+/** Maps world coordinates into a scene (see the frame notes in shared/model.ts). */
 export interface SceneFrame {
     centerWx: number
     centerWy: number
@@ -31,17 +32,22 @@ export interface SceneFrame {
 }
 
 /** Fits the bounds into a square of `targetSize` scene units around the origin. */
-export const createFrame = (bounds: LonLatBounds, targetSize: number): SceneFrame => {
-    const [west, north] = lonLatToWorld(bounds.minLon, bounds.maxLat)
-    const [east, south] = lonLatToWorld(bounds.maxLon, bounds.minLat)
+export const createFrame = (bounds: GeoBounds, targetSize: number): SceneFrame => {
+    const [west, north] = lonLatToWorld(bounds.west, bounds.north)
+    const [east, south] = lonLatToWorld(bounds.east, bounds.south)
     const unitsPerWorld = targetSize / Math.max(east - west, south - north)
-    const centerLat = (bounds.minLat + bounds.maxLat) / 2
     return {
         centerWx: (west + east) / 2,
         centerWy: (north + south) / 2,
         unitsPerWorld,
-        unitsPerMetre: unitsPerWorld / metresPerWorldUnit(centerLat),
+        unitsPerMetre: unitsPerWorld / metresPerWorldUnit((bounds.south + bounds.north) / 2),
     }
+}
+
+/** Centred on a building tile, with x and z in tile widths and y in metres. */
+export const tileFrame = (x: number, y: number): SceneFrame => {
+    const unitsPerWorld = 2 ** BUILDING_ZOOM
+    return { centerWx: (x + 0.5) / unitsPerWorld, centerWy: (y + 0.5) / unitsPerWorld, unitsPerWorld, unitsPerMetre: 1 }
 }
 
 export const worldToScene = (frame: SceneFrame, wx: number, wy: number): [x: number, z: number] => [

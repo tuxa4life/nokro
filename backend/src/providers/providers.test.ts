@@ -1,8 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { terrainTileArea } from '@atlas/shared'
 import { PNG } from 'pngjs'
-import { fetchTerrain } from './elevation.ts'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { DiskCache } from '../cache/diskCache.ts'
+import { TerrainSource } from './elevation.ts'
 import { queryOverpass } from './overpass.ts'
-import { nearestPlace, searchPlaces, type PhotonFeature } from './photon.ts'
+import { searchPlaces, type PhotonFeature } from './photon.ts'
 
 const fetchMock = vi.fn<typeof fetch>()
 beforeEach(() => {
@@ -67,69 +69,94 @@ describe('queryOverpass', () => {
     })
 })
 
-describe('fetchTerrain', () => {
-    const plan = { zoom: 14, xMin: 10212, yMin: 6100, columns: 4, rows: 4 }
-    const tile = (metres: number) => {
-        const png = new PNG({ width: 256, height: 256 })
-        const value = metres + 32768
-        for (let i = 0; i < png.data.length; i += 4) png.data.set([value >> 8, value & 255, 0, 255], i)
-        return new Response(new Uint8Array(PNG.sync.write(png)))
+describe('TerrainSource', () => {
+    const png = (height: (x: number, y: number) => number) => {
+        const image = new PNG({ width: 256, height: 256 })
+        for (let i = 0; i < 256 * 256; i++) {
+            const value = height(i % 256, Math.floor(i / 256)) + 32768
+            image.data.set([value >> 8, value & 255, (value % 1) * 256, 255], i * 4)
+        }
+        return PNG.sync.write(image)
     }
-
-    it('decodes elevation tiles', async () => {
-        fetchMock.mockImplementation(async () => tile(437))
-        const { terrain, notice } = await fetchTerrain(plan, signal)
-        expect(notice).toBeUndefined()
-        expect(terrain.metres).toHaveLength(129 * 129)
-        expect(terrain.metres.every((m) => m === 437)).toBe(true)
-    })
-
-    it('uses the second provider when the first fails', async () => {
-        fetchMock.mockImplementation(async (url, init) => {
-            if (String(url).includes('terrarium')) return new Response('', { status: 503 })
-            const { locations } = JSON.parse(String(init?.body))
-            return Response.json({ results: locations.map(() => ({ elevation: 12 })) })
+    const memory = () => {
+        const files = new Map<string, Buffer>()
+        const read = async (key: string) => (files.has(key) ? { data: files.get(key)!, fresh: true } : null)
+        const write = async (key: string, data: Uint8Array) => void files.set(key, Buffer.from(data))
+        return { files, disk: { read, write } as unknown as DiskCache }
+    }
+    /** Serves a world that rises steadily towards the east and falls towards the south. */
+    const serveSlope = () =>
+        fetchMock.mockImplementation(async (url) => {
+            const [, x, y] = String(url).match(/(\d+)\/(\d+)\.png/)!.map(Number)
+            return new Response(new Uint8Array(png((px, py) => (x * 256 + px + 0.5) / 4 - (y * 256 + py + 0.5) / 8 + 100)))
         })
-        const { terrain, notice } = await fetchTerrain(plan, signal)
-        expect(notice).toBeUndefined()
-        expect(terrain.metres).toHaveLength(31 * 31)
+
+    it('gives the height at each corner between pixels, across tile borders', async () => {
+        serveSlope()
+        const area = { level: 11, column: 250, row: 252, columns: 12, rows: 9 } // around the corner of four tiles
+        const { metres } = await new TerrainSource(memory().disk).load(area)
+        expect(fetchMock).toHaveBeenCalledTimes(4)
+        for (const [i, m] of metres.entries()) {
+            const [column, row] = [250 + (i % 12), 252 + Math.floor(i / 12)]
+            expect(Math.abs(m - (column / 4 - row / 8 + 100))).toBeLessThan(0.11)
+        }
     })
 
-    it('falls back to flat ground and says so', async () => {
+    it('agrees on the edge shared by two tiles', async () => {
+        serveSlope()
+        const source = new TerrainSource(memory().disk)
+        const [west, east] = await Promise.all([source.load(terrainTileArea(5, 3, 2)), source.load(terrainTileArea(5, 4, 2))])
+        for (let row = 0; row < 67; row++) expect(west.metres[row * 67 + 65]).toBe(east.metres[row * 67 + 1])
+    })
+
+    it('shows the sea as a surface, not its floor', async () => {
+        fetchMock.mockImplementation(async () => new Response(new Uint8Array(png(() => -3000))))
+        const { metres } = await new TerrainSource(memory().disk).load(terrainTileArea(5, 3, 2))
+        expect(metres.every((m) => m === 0)).toBe(true)
+    })
+
+    it('covers the date line and the poles', async () => {
+        fetchMock.mockImplementation(async () => new Response(new Uint8Array(png(() => 7))))
+        const source = new TerrainSource(memory().disk)
+        for (const [x, y] of [[0, 0], [3, 3]]) {
+            expect((await source.load(terrainTileArea(2, x, y))).metres.every((m) => Math.abs(m - 7) < 0.11)).toBe(true)
+        }
+    })
+
+    it('downloads each tile once, also across restarts', async () => {
+        serveSlope()
+        const { disk } = memory()
+        const area = { level: 11, column: 10, row: 10, columns: 5, rows: 5 }
+        const source = new TerrainSource(disk)
+        await Promise.all([source.load(area), source.load(area)])
+        await new TerrainSource(disk).load(area)
+        expect(fetchMock).toHaveBeenCalledTimes(1)
+    })
+
+    it('tries again after a failure, then reports it, and does not remember it', async () => {
         fetchMock.mockImplementation(async () => new Response('', { status: 503 }))
-        const { terrain, notice } = await fetchTerrain(plan, signal)
-        expect(terrain.metres.every((m) => m === 0)).toBe(true)
-        expect(notice).toMatch(/flat/)
+        const source = new TerrainSource(memory().disk)
+        const area = { level: 11, column: 10, row: 10, columns: 5, rows: 5 }
+        await expect(source.load(area)).rejects.toMatchObject({ statusCode: 502 })
+        expect(fetchMock).toHaveBeenCalledTimes(3)
+        serveSlope()
+        await expect(source.load(area)).resolves.toBeDefined()
     })
 })
 
-describe('photon', () => {
-    const reply = (...properties: PhotonFeature['properties'][]) =>
-        fetchMock.mockResolvedValueOnce(Response.json({ features: properties.map((p) => ({ properties: p })) }))
-
-    it('turns results into places, sizing points by their kind', async () => {
-        reply(
-            { osm_type: 'R', osm_id: 1, name: 'Delft', state: 'South Holland', country: 'Netherlands' },
-            { osm_type: 'N', osm_id: 2, name: 'Hallstatt', osm_value: 'village', country: 'Austria' },
-            { osm_type: 'X', osm_id: 3, name: 'Unknown' },
-        )
-        expect(await searchPlaces('x')).toEqual([
-            { key: 'relation-1', name: 'Delft', label: 'Delft, South Holland, Netherlands' },
-            { key: 'node-2-2000', name: 'Hallstatt', label: 'Hallstatt, Austria' },
+describe('searchPlaces', () => {
+    it('turns results into places with a position', async () => {
+        const geometry = { coordinates: [4.36, 52.01] as [number, number] }
+        const features: PhotonFeature[] = [
+            { geometry, properties: { osm_type: 'R', osm_id: 1, name: 'Delft', state: 'South Holland', country: 'Netherlands' } },
+            { geometry, properties: { osm_type: 'W', osm_id: 2, name: 'Museum', city: 'Delft', country: 'Netherlands' } },
+            { geometry, properties: { osm_type: 'N', osm_id: 3 } },
+        ]
+        fetchMock.mockResolvedValueOnce(Response.json({ features }))
+        expect(await searchPlaces('delft')).toEqual([
+            { id: 'R1', name: 'Delft', label: 'Delft, South Holland, Netherlands', lat: 52.01, lon: 4.36 },
+            { id: 'W2', name: 'Museum', label: 'Museum, Delft, Netherlands', lat: 52.01, lon: 4.36 },
         ])
-    })
-
-    it('prefers a real settlement over whatever is closest', async () => {
-        reply(
-            { osm_type: 'N', osm_id: 10, osm_value: 'house', name: 'A House' },
-            { osm_type: 'R', osm_id: 11, osm_value: 'city', name: 'Metropolis' },
-        )
-        expect(await nearestPlace(1, 2)).toMatchObject({ key: 'relation-11' })
-    })
-
-    it('returns null when nothing usable is near', async () => {
-        reply({ osm_type: 'X', osm_id: 1 })
-        expect(await nearestPlace(1, 2)).toBeNull()
     })
 
     it('reports an outage as such', async () => {

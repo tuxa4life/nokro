@@ -1,17 +1,13 @@
 import type { Place } from '@atlas/shared'
-import { useEffect, useRef, useState, type ChangeEvent, type CSSProperties, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react'
 import { searchPlaces } from '../api/client.ts'
 import { useError } from '../context/ErrorContext.tsx'
+import { belongsToElement } from '../keyboard.ts'
 
-const LISTBOX_ID = 'city-search-listbox'
+const LISTBOX_ID = 'search-listbox'
 const DEBOUNCE_MS = 300
 
-interface SearchBarProps {
-    placeholder?: string
-    onSelect: (place: Place) => void
-}
-
-const SearchBar = ({ placeholder = 'Search for a city...', onSelect }: SearchBarProps) => {
+const SearchBar = ({ onSelect }: { onSelect: (place: Place) => void }) => {
     const { showError } = useError()
     const [inputValue, setInputValue] = useState('')
     const [results, setResults] = useState<Place[]>([])
@@ -20,6 +16,7 @@ const SearchBar = ({ placeholder = 'Search for a city...', onSelect }: SearchBar
     const [activeIndex, setActiveIndex] = useState(-1)
 
     const wrapperRef = useRef<HTMLDivElement>(null)
+    const inputRef = useRef<HTMLInputElement>(null)
     const listRef = useRef<HTMLDivElement>(null)
     const debounceRef = useRef<ReturnType<typeof setTimeout>>(undefined)
     const requestRef = useRef<AbortController>(undefined)
@@ -46,6 +43,18 @@ const SearchBar = ({ placeholder = 'Search for a city...', onSelect }: SearchBar
         },
         [],
     )
+
+    // "/" starts a search from anywhere.
+    useEffect(() => {
+        const handleShortcut = (e: globalThis.KeyboardEvent) => {
+            if (e.key !== '/' || belongsToElement(e)) return
+            e.preventDefault()
+            inputRef.current?.focus()
+            inputRef.current?.select()
+        }
+        window.addEventListener('keydown', handleShortcut)
+        return () => window.removeEventListener('keydown', handleShortcut)
+    }, [])
 
     // Keep the highlighted option scrolled into view.
     useEffect(() => {
@@ -95,6 +104,7 @@ const SearchBar = ({ placeholder = 'Search for a city...', onSelect }: SearchBar
         setResults([])
         setActiveIndex(-1)
         setIsOpen(false)
+        inputRef.current?.blur() // so that the keys fly again
         onSelect(place)
     }
 
@@ -107,38 +117,26 @@ const SearchBar = ({ placeholder = 'Search for a city...', onSelect }: SearchBar
             e.preventDefault()
             if (results.length) setActiveIndex((i) => (i <= 0 ? results.length - 1 : i - 1))
         } else if (e.key === 'Enter') {
-            if (activeIndex >= 0 && results[activeIndex]) {
-                e.preventDefault()
-                handleSelect(results[activeIndex])
-            }
+            const place = results[Math.max(0, activeIndex)]
+            if (place) handleSelect(place)
         } else if (e.key === 'Escape') {
             setIsOpen(false)
             setActiveIndex(-1)
+            inputRef.current?.blur()
         }
-    }
-
-    const dropdownBase: CSSProperties = {
-        position: 'absolute',
-        top: '100%',
-        left: 0,
-        right: 0,
-        marginTop: '4px',
-        backgroundColor: 'white',
-        border: '1px solid #ddd',
-        borderRadius: '6px',
-        boxShadow: '0 4px 6px rgba(0, 0, 0, 0.1)',
-        zIndex: 1000,
     }
 
     const showResults = isOpen && !isLoading && results.length > 0
     const showEmpty = isOpen && !isLoading && inputValue.trim().length >= 2 && results.length === 0
 
     return (
-        <div ref={wrapperRef} style={{ position: 'relative', width: '300px', maxWidth: '100%' }}>
+        <div ref={wrapperRef} className="search">
             <input
+                ref={inputRef}
                 type="text"
-                className="city-search-input"
+                className="search__input"
                 role="combobox"
+                aria-label="Search for a place"
                 aria-expanded={showResults}
                 aria-controls={LISTBOX_ID}
                 aria-autocomplete="list"
@@ -147,61 +145,27 @@ const SearchBar = ({ placeholder = 'Search for a city...', onSelect }: SearchBar
                 onChange={handleInputChange}
                 onFocus={() => setIsOpen(true)}
                 onKeyDown={handleKeyDown}
-                placeholder={placeholder}
-                style={{
-                    width: '100%',
-                    padding: '10px 12px',
-                    fontSize: '14px',
-                    border: '1px solid rgba(228, 228, 228, 1)',
-                    borderRadius: '6px',
-                    outline: 'none',
-                    boxSizing: 'border-box',
-                    transition: 'border-color 0.2s',
-                    backgroundColor: 'rgba(255, 255, 255, .75)',
-                }}
-                onMouseEnter={(e) => (e.currentTarget.style.borderColor = '#999')}
-                onMouseLeave={(e) => (e.currentTarget.style.borderColor = '#ddd')}
+                placeholder="Fly to a city, street or landmark"
             />
-
-            {isOpen && isLoading && (
-                <div style={{ ...dropdownBase, padding: '10px 12px', fontSize: '14px', color: '#999' }}>
-                    Searching...
-                </div>
-            )}
-
+            {isOpen && isLoading && <div className="search__results search__note">Searching...</div>}
             {showResults && (
-                <div
-                    ref={listRef}
-                    id={LISTBOX_ID}
-                    role="listbox"
-                    style={{ ...dropdownBase, maxHeight: '200px', overflowY: 'auto' }}
-                >
+                <div ref={listRef} id={LISTBOX_ID} role="listbox" className="search__results">
                     {results.map((place, index) => (
                         <div
-                            key={place.key}
+                            key={place.id}
                             id={`${LISTBOX_ID}-opt-${index}`}
                             role="option"
                             aria-selected={index === activeIndex}
+                            className="search__option"
                             onClick={() => handleSelect(place)}
                             onMouseEnter={() => setActiveIndex(index)}
-                            style={{
-                                padding: '10px 12px',
-                                cursor: 'pointer',
-                                fontSize: '14px',
-                                backgroundColor: index === activeIndex ? '#f5f5f5' : 'transparent',
-                            }}
                         >
                             {place.label}
                         </div>
                     ))}
                 </div>
             )}
-
-            {showEmpty && (
-                <div style={{ ...dropdownBase, padding: '10px 12px', fontSize: '14px', color: '#999' }}>
-                    No results found
-                </div>
-            )}
+            {showEmpty && <div className="search__results search__note">No results found</div>}
         </div>
     )
 }

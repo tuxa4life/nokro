@@ -1,114 +1,121 @@
+import { packHeights, unpackHeights, type GridArea, type TerrainGrid } from '@atlas/shared'
 import { PNG } from 'pngjs'
+import type { DiskCache } from '../cache/diskCache.ts'
 import { config } from '../config.ts'
-import { worldToLonLat } from '../geo/mercator.ts'
-import { flatTerrain, gridPoints, type Terrain } from '../geo/terrain.ts'
-import { TILE_SIZE, tilePlanRect } from '../geo/tilePlan.ts'
-import type { TilePlan } from '@atlas/shared'
+import { PublicError } from '../errors.ts'
 
-// Elevation comes from map tiles whose pixels encode metres ("terrarium"), so
-// the cost depends on the area and not on the number of buildings.
+// Elevation comes from map tiles whose pixels encode metres ("terrarium").
 const TERRARIUM_URL = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium'
-const TERRARIUM_MAX_ZOOM = 15
-const GRID_SEGMENTS = 128
-// Two zoom levels below the map needs at most a handful of tiles and still has
-// more pixels than the grid has points.
-const ZOOM_OFFSET = 2
+const TILE_SIZE = 256
+// A 256-pixel tile of zoom z has exactly one pixel per cell of the grid at this level.
+const LEVEL_OFFSET = Math.log2(TILE_SIZE)
+const ATTEMPTS = 3
+const REQUEST_TIMEOUT_MS = 15_000
+/** Decoded tiles take 256 KB each. */
+const TILES_IN_MEMORY = 64
 
-const OPEN_ELEVATION_URL = 'https://api.open-elevation.com/api/v1/lookup'
-const FALLBACK_SEGMENTS = 30 // 31 x 31 points fit in a single request
-const REQUEST_TIMEOUT_MS = 20_000
-
-const get = async (url: string, signal: AbortSignal, init: RequestInit = {}): Promise<Response> => {
-    const response = await fetch(url, {
-        ...init,
-        headers: { 'User-Agent': config.userAgent, ...init.headers },
-        signal: AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]),
-    })
-    if (!response.ok) throw new Error(`HTTP ${response.status} from ${new URL(url).host}`)
-    return response
-}
-
-export const decodeTerrarium = (rgba: Uint8Array): Float32Array => {
-    const metres = new Float32Array(rgba.length / 4)
+const decode = (png: Buffer): Float32Array => {
+    const { data } = PNG.sync.read(png)
+    const metres = new Float32Array(data.length / 4)
     for (let i = 0; i < metres.length; i++) {
-        metres[i] = rgba[i * 4] * 256 + rgba[i * 4 + 1] + rgba[i * 4 + 2] / 256 - 32768
+        const height = data[i * 4] * 256 + data[i * 4 + 1] + data[i * 4 + 2] / 256 - 32768
+        // The data includes the sea floor, but the map shows water as a surface.
+        metres[i] = Math.max(0, height)
     }
     return metres
 }
 
-const fromTerrarium = async (plan: TilePlan, signal: AbortSignal): Promise<Terrain> => {
-    const rect = tilePlanRect(plan)
-    const zoom = Math.max(0, Math.min(TERRARIUM_MAX_ZOOM, plan.zoom - ZOOM_OFFSET))
-    const count = 2 ** zoom
-    const xMin = Math.floor(rect.west * count)
-    const yMin = Math.floor(rect.north * count)
-    const columns = Math.ceil(rect.east * count) - xMin
-    const rows = Math.ceil(rect.south * count) - yMin
-
-    const width = columns * TILE_SIZE
-    const height = rows * TILE_SIZE
-    const mosaic = new Float32Array(width * height)
-    await Promise.all(
-        Array.from({ length: columns * rows }, async (_, i) => {
-            const column = i % columns
-            const row = Math.floor(i / columns)
-            const response = await get(`${TERRARIUM_URL}/${zoom}/${xMin + column}/${yMin + row}.png`, signal)
-            const tile = decodeTerrarium(PNG.sync.read(Buffer.from(await response.arrayBuffer())).data)
-            for (let y = 0; y < TILE_SIZE; y++) {
-                const line = tile.subarray(y * TILE_SIZE, (y + 1) * TILE_SIZE)
-                mosaic.set(line, (row * TILE_SIZE + y) * width + column * TILE_SIZE)
-            }
-        }),
-    )
-
-    // Bilinear between pixel centres, which sit half a pixel in from the edge.
-    const sample = (wx: number, wy: number) => {
-        const px = Math.min(width - 1, Math.max(0, (wx * count - xMin) * TILE_SIZE - 0.5))
-        const py = Math.min(height - 1, Math.max(0, (wy * count - yMin) * TILE_SIZE - 0.5))
-        const x0 = Math.floor(px)
-        const y0 = Math.floor(py)
-        const x1 = Math.min(width - 1, x0 + 1)
-        const y1 = Math.min(height - 1, y0 + 1)
-        const between = (a: number, b: number, t: number) => a + (b - a) * t
-        const north = between(mosaic[y0 * width + x0], mosaic[y0 * width + x1], px - x0)
-        const south = between(mosaic[y1 * width + x0], mosaic[y1 * width + x1], px - x0)
-        return between(north, south, py - y0)
-    }
-    const metres = Float32Array.from(gridPoints(rect, GRID_SEGMENTS), ([wx, wy]) => sample(wx, wy))
-    return { rect, segments: GRID_SEGMENTS, metres }
-}
-
-const fromOpenElevation = async (plan: TilePlan, signal: AbortSignal): Promise<Terrain> => {
-    const rect = tilePlanRect(plan)
-    const locations = gridPoints(rect, FALLBACK_SEGMENTS).map(([wx, wy]) => {
-        const [longitude, latitude] = worldToLonLat(wx, wy)
-        return { latitude, longitude }
-    })
-    const response = await get(OPEN_ELEVATION_URL, signal, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ locations }),
-    })
-    const { results } = (await response.json()) as { results: { elevation: number }[] }
-    if (results?.length !== locations.length) throw new Error('Incomplete reply from open-elevation')
-    return { rect, segments: FALLBACK_SEGMENTS, metres: Float32Array.from(results, (r) => r.elevation) }
-}
-
-/** Terrain under a tile plan. Falls back to a second provider, then to flat ground. */
-export const fetchTerrain = async (
-    plan: TilePlan,
-    signal: AbortSignal,
-): Promise<{ terrain: Terrain; notice?: string }> => {
-    for (const provider of [fromTerrarium, fromOpenElevation]) {
+const download = async (path: string): Promise<Buffer> => {
+    for (let attempt = 1; ; attempt++) {
         try {
-            return { terrain: await provider(plan, signal) }
+            const response = await fetch(`${TERRARIUM_URL}/${path}`, {
+                headers: { 'User-Agent': config.userAgent },
+                signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+            })
+            if (!response.ok) throw new Error(`HTTP ${response.status}`)
+            return Buffer.from(await response.arrayBuffer())
         } catch (error) {
-            signal.throwIfAborted()
-            console.warn(`Elevation: ${provider.name} failed:`, error instanceof Error ? error.message : error)
+            if (attempt < ATTEMPTS) continue
+            console.warn('Elevation failed:', path, error instanceof Error ? error.message : error)
+            throw new PublicError(502, 'Terrain data is unavailable right now.')
         }
     }
-    return {
-        terrain: flatTerrain(tilePlanRect(plan)),
-        notice: 'Elevation data is unavailable, so the ground is shown flat.',
+}
+
+export class TerrainSource {
+    readonly #disk: DiskCache
+    /** Least recently used first. Promises, so that simultaneous requests share one download. */
+    readonly #tiles = new Map<string, Promise<Float32Array>>()
+
+    constructor(disk: DiskCache) {
+        this.#disk = disk
+    }
+
+    async load(area: GridArea): Promise<TerrainGrid> {
+        const { level, column, row, columns, rows } = area
+        const zoom = level - LEVEL_OFFSET
+        const count = 2 ** zoom
+        const size = count * TILE_SIZE
+
+        // A grid point is a corner between four pixels, so it needs one more
+        // pixel to the north and west. Longitude wraps around, latitude ends.
+        const xMin = Math.floor((column - 1) / TILE_SIZE)
+        const xMax = Math.floor((column + columns - 1) / TILE_SIZE)
+        const clampY = (y: number) => Math.min(size - 1, Math.max(0, y))
+        const yMin = Math.floor(clampY(row - 1) / TILE_SIZE)
+        const yMax = Math.floor(clampY(row + rows - 1) / TILE_SIZE)
+        const across = xMax - xMin + 1
+        const tiles = await Promise.all(
+            Array.from({ length: across * (yMax - yMin + 1) }, (_, i) => {
+                const x = xMin + (i % across)
+                return this.#tile(zoom, ((x % count) + count) % count, yMin + Math.floor(i / across))
+            }),
+        )
+        const pixel = (x: number, y: number) => {
+            const py = clampY(y)
+            const tx = Math.floor(x / TILE_SIZE)
+            const ty = Math.floor(py / TILE_SIZE)
+            return tiles[(ty - yMin) * across + tx - xMin][(py - ty * TILE_SIZE) * TILE_SIZE + x - tx * TILE_SIZE]
+        }
+
+        const metres = new Float32Array(columns * rows)
+        for (let r = 0; r < rows; r++) {
+            for (let c = 0; c < columns; c++) {
+                const x = column + c
+                const y = row + r
+                metres[r * columns + c] = (pixel(x - 1, y - 1) + pixel(x, y - 1) + pixel(x - 1, y) + pixel(x, y)) / 4
+            }
+        }
+        // Rounded the way the frontend receives them, so that buildings are
+        // placed on exactly the ground that is drawn.
+        return { ...area, metres: unpackHeights(packHeights(metres)) }
+    }
+
+    #tile(zoom: number, x: number, y: number): Promise<Float32Array> {
+        const path = `${zoom}/${x}/${y}.png`
+        const tile = this.#tiles.get(path) ?? this.#fetch(path)
+        this.#tiles.delete(path)
+        this.#tiles.set(path, tile)
+        for (const oldest of this.#tiles.keys()) {
+            if (this.#tiles.size <= TILES_IN_MEMORY) break
+            this.#tiles.delete(oldest)
+        }
+        return tile
+    }
+
+    #fetch(path: string): Promise<Float32Array> {
+        const tile = (async () => {
+            const key = `terrain/${path}`
+            const saved = await this.#disk.read(key)
+            if (saved) return decode(saved.data) // mountains do not go out of date
+            const png = await download(path)
+            const metres = decode(png)
+            await this.#disk.write(key, png)
+            return metres
+        })()
+        tile.catch(() => {
+            if (this.#tiles.get(path) === tile) this.#tiles.delete(path)
+        })
+        return tile
     }
 }

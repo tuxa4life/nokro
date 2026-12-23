@@ -1,17 +1,47 @@
 import { PassThrough, Readable } from 'node:stream'
+import { promisify } from 'node:util'
+import { gunzip } from 'node:zlib'
 import cors from '@fastify/cors'
-import { decodeModel, EXPORT_FORMATS, type ErrorBody, type ExportFormat, type ModelEvent } from '@atlas/shared'
+import {
+    BUILDING_ZOOM,
+    EXPORT_FORMATS,
+    packHeights,
+    TERRAIN_MAX_ZOOM,
+    TERRAIN_MIN_ZOOM,
+    terrainTileArea,
+    type ErrorBody,
+    type ExportFormat,
+    type ModelEvent,
+} from '@atlas/shared'
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyServerOptions } from 'fastify'
+import { parseAreaKey } from './areas/areaKey.ts'
+import type { AreaModels } from './areas/areaModels.ts'
 import { config } from './config.ts'
 import { PublicError, publicMessage } from './errors.ts'
 import { EXPORTERS } from './export/index.ts'
-import type { ModelStore } from './models/modelStore.ts'
-import { parseTarget } from './models/target.ts'
-import { nearestPlace, searchPlaces } from './providers/photon.ts'
+import type { findBuilding } from './osm/findBuilding.ts'
+import type { TerrainSource } from './providers/elevation.ts'
+import { searchPlaces } from './providers/photon.ts'
+import type { BuildingTiles } from './tiles/buildingTiles.ts'
+
+const decompress = promisify(gunzip)
 
 // Proxies commonly drop a response that stays silent for 30-60 seconds, which a
 // slow Overpass query easily does.
 const HEARTBEAT_MS = 15_000
+
+const TERRAIN_CACHE = 'public, max-age=2592000' // 30 days
+const BUILDINGS_CACHE = 'public, max-age=86400' // 1 day
+
+const TILE_PARAMS = {
+    type: 'object',
+    properties: Object.fromEntries(['z', 'x', 'y'].map((name) => [name, { type: 'integer', minimum: 0 }])),
+}
+interface TileParams {
+    z: number
+    x: number
+    y: number
+}
 
 /** Aborts when the client goes away before the reply is complete. */
 const clientSignal = (reply: FastifyReply): AbortSignal => {
@@ -24,7 +54,21 @@ const clientSignal = (reply: FastifyReply): AbortSignal => {
 
 const ignoreProgress = () => {}
 
-export const createApp = (store: ModelStore, logger: FastifyServerOptions['logger'] = false): FastifyInstance => {
+const checkTile = ({ z, x, y }: TileParams, minZoom: number, maxZoom: number): void => {
+    if (z < minZoom || z > maxZoom || x >= 2 ** z || y >= 2 ** z) throw new PublicError(404, 'No such tile.')
+}
+
+export interface Services {
+    terrain: Pick<TerrainSource, 'load'>
+    buildings: Pick<BuildingTiles, 'mesh'>
+    areas: Pick<AreaModels, 'get'>
+    findBuilding: typeof findBuilding
+}
+
+export const createApp = (
+    { terrain, buildings, areas, findBuilding }: Services,
+    logger: FastifyServerOptions['logger'] = false,
+): FastifyInstance => {
     const app = Fastify({ logger })
     if (config.corsOrigins.length > 0) app.register(cors, { origin: config.corsOrigins })
 
@@ -51,30 +95,55 @@ export const createApp = (store: ModelStore, logger: FastifyServerOptions['logge
         (request) => searchPlaces(request.query.q),
     )
 
-    app.get<{ Querystring: { lat: number; lon: number } }>(
-        '/api/places/nearest',
+    app.get<{ Params: TileParams }>('/api/terrain/:z/:x/:y', { schema: { params: TILE_PARAMS } }, async (request, reply) => {
+        const { z, x, y } = request.params
+        checkTile(request.params, TERRAIN_MIN_ZOOM, TERRAIN_MAX_ZOOM)
+        const { metres } = await terrain.load(terrainTileArea(z, x, y))
+        return reply
+            .header('Content-Type', 'application/octet-stream')
+            .header('Cache-Control', TERRAIN_CACHE)
+            .send(Buffer.from(packHeights(metres).buffer))
+    })
+
+    app.get<{ Params: TileParams }>('/api/buildings/:z/:x/:y', { schema: { params: TILE_PARAMS } }, async (request, reply) => {
+        const { x, y } = request.params
+        checkTile(request.params, BUILDING_ZOOM, BUILDING_ZOOM)
+        const mesh = await buildings.mesh(x, y, { signal: clientSignal(reply), onProgress: ignoreProgress })
+        reply
+            .header('Content-Type', 'application/octet-stream')
+            .header('Cache-Control', BUILDINGS_CACHE)
+            .header('Vary', 'Accept-Encoding')
+        if (request.headers['accept-encoding']?.includes('gzip')) return reply.header('Content-Encoding', 'gzip').send(mesh)
+        return reply.send(await decompress(mesh))
+    })
+
+    // The building at a position. `reach` is how far it extends from there, in metres.
+    app.get<{ Querystring: { lat: number; lon: number; reach: number } }>(
+        '/api/building',
         {
             schema: {
                 querystring: {
                     type: 'object',
-                    required: ['lat', 'lon'],
+                    required: ['lat', 'lon', 'reach'],
                     properties: {
-                        lat: { type: 'number', minimum: -90, maximum: 90 },
+                        lat: { type: 'number', minimum: -85, maximum: 85 },
                         lon: { type: 'number', minimum: -180, maximum: 180 },
+                        reach: { type: 'number', minimum: 1, maximum: 1000 },
                     },
                 },
             },
         },
-        async (request) => {
-            const place = await nearestPlace(request.query.lat, request.query.lon)
-            if (!place) throw new PublicError(404, 'Could not find a city near your location.')
-            return place
+        async (request, reply) => {
+            const { lat, lon, reach } = request.query
+            const info = await findBuilding(lat, lon, reach, clientSignal(reply))
+            if (!info) throw new PublicError(404, 'OpenStreetMap has no details about this building.')
+            return reply.header('Cache-Control', BUILDINGS_CACHE).send(info)
         },
     )
 
     // Prepares a model, reporting progress as one JSON event per line.
     app.get<{ Params: { key: string } }>('/api/models/:key', (request, reply) => {
-        const target = parseTarget(request.params.key)
+        const { key } = parseAreaKey(request.params.key)
         const stream = new PassThrough()
         let last: ModelEvent = { type: 'progress', message: 'Starting...' }
         const send = (event: ModelEvent) => {
@@ -85,10 +154,10 @@ export const createApp = (store: ModelStore, logger: FastifyServerOptions['logge
         const onProgress = (message: string) => send({ type: 'progress', message })
         const signal = clientSignal(reply)
 
-        void store
-            .get(target, { signal, onProgress })
+        void areas
+            .get(key, { signal, onProgress })
             .then(
-                () => send({ type: 'ready' }),
+                ({ notices }) => send({ type: 'ready', notices }),
                 (error: unknown) => {
                     if (signal.aborted) return
                     if (!(error instanceof PublicError)) request.log.error(error)
@@ -108,19 +177,6 @@ export const createApp = (store: ModelStore, logger: FastifyServerOptions['logge
             .send(stream)
     })
 
-    app.get<{ Params: { key: string } }>('/api/models/:key/mesh', async (request, reply) => {
-        const target = parseTarget(request.params.key)
-        const stored = await store.get(target, { signal: clientSignal(reply), onProgress: ignoreProgress })
-        reply.header('ETag', stored.etag).header('Cache-Control', 'no-cache').header('Vary', 'Accept-Encoding')
-        if (request.headers['if-none-match'] === stored.etag) return reply.status(304).send()
-
-        reply.header('Content-Type', 'application/octet-stream')
-        if (request.headers['accept-encoding']?.includes('gzip')) {
-            return reply.header('Content-Encoding', 'gzip').send(stored.gzipped)
-        }
-        return reply.send(Buffer.from(stored.encoded.buffer))
-    })
-
     app.get<{ Params: { key: string }; Querystring: { format: ExportFormat; elevation: boolean } }>(
         '/api/models/:key/export',
         {
@@ -137,13 +193,12 @@ export const createApp = (store: ModelStore, logger: FastifyServerOptions['logge
         },
         async (request, reply) => {
             const { format, elevation } = request.query
-            const target = parseTarget(request.params.key)
-            const stored = await store.get(target, { signal: clientSignal(reply), onProgress: ignoreProgress })
+            const model = await areas.get(request.params.key, { signal: clientSignal(reply), onProgress: ignoreProgress })
             const { contentType, write } = EXPORTERS[format]
             return reply
                 .header('Content-Type', contentType)
                 .header('Content-Disposition', `attachment; filename="model.${format}"`)
-                .send(Readable.from(write(decodeModel(stored.encoded.buffer), elevation)))
+                .send(Readable.from(write(model, elevation)))
         },
     )
 
