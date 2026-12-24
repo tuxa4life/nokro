@@ -1,0 +1,31 @@
+[Unit]
+Description=nokro backend
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=nokro
+WorkingDirectory=/opt/nokro/backend
+Environment=NODE_ENV=production
+EnvironmentFile=/etc/nokro.env
+CacheDirectory=nokro
+ExecStart=/usr/bin/node src/server.ts
+Restart=always
+RestartSec=3
+
+# The server is shared with other apps.
+MemoryHigh=900M
+MemoryMax=1200M
+CPUQuota=120%
+Nice=5
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+
+[Install]
+WantedBy=multi-user.target
