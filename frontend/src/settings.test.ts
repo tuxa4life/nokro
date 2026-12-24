@@ -13,17 +13,19 @@ const store = (settings: object) => stored.set('nokro-settings', JSON.stringify(
 
 describe('settings', () => {
     it('show buildings as far as possible by default', () => {
-        expect(loadSettings()).toEqual({ radius: 5000, flat: false, showMap: true })
+        expect(loadSettings()).toEqual({ radius: 5000, flat: false, showMap: true, detail: 'windows', time: 'day' })
     })
 
     it('remember every choice', () => {
-        saveSettings({ radius: 1500, flat: false, showMap: false })
-        expect(loadSettings()).toEqual({ radius: 1500, flat: false, showMap: false })
+        saveSettings({ radius: 1500, flat: false, showMap: false, detail: 'colours', time: 'night' })
+        expect(loadSettings()).toEqual({ radius: 1500, flat: false, showMap: false, detail: 'colours', time: 'night' })
     })
 
     it('survive nonsense and blocked storage', () => {
         store({ radius: 90_000 })
         expect(loadSettings().radius).toBe(5000)
+        store({ detail: 'cartoon', time: 'noon' })
+        expect(loadSettings()).toMatchObject({ detail: 'windows', time: 'day' })
         stored.set('nokro-settings', '{')
         expect(loadSettings().radius).toBe(5000)
         vi.stubGlobal('localStorage', undefined)

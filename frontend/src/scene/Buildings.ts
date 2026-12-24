@@ -1,7 +1,8 @@
-import { BUILDING_ZOOM, INT16_MAX, VERTEX_STRIDE, type CityModel, type MeshChunk } from '@nokro/shared'
+import { BUILDING_ZOOM, INT16_MAX, metresPerWorldUnit, VERTEX_STRIDE, worldToLonLat, type CityModel, type MeshChunk } from '@nokro/shared'
 import * as THREE from 'three'
 import { fetchBuildings } from '../api/client.ts'
 import { createBuildingMaterial } from './buildingMaterial.ts'
+import { createFacades, DETAILS, firstCornersLast, MAX_RISE_METRES, RIDGE, type Detail, type Facades } from './facades.ts'
 import { Loader } from './Loader.ts'
 import type { Origin } from './origin.ts'
 import { locateBuilding, pickBuilding, type BuildingPosition } from './pick.ts'
@@ -23,7 +24,9 @@ const HIGHLIGHT_COLOR = '#ff8a1f'
 
 /** About 450 m of city, shown and hidden as a whole. */
 interface Block {
+    /** As downloaded, with flat roofs: what clicks and heights go by. */
     chunk: MeshChunk
+    drawn: Facades
     mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshLambertMaterial>
     grown: THREE.IUniform<number>
     /** Whether it is in range, and therefore growing or grown. */
@@ -59,10 +62,15 @@ export class Buildings {
     readonly #loader: Loader<CityModel>
     readonly #tiles = new Map<string, BuildingTile>()
     readonly #elevation = { value: 1 }
+    readonly #detail = { value: 0 }
+    readonly #glow = { value: 0 }
+    readonly #wallsStartFirst: boolean
     #highlight: { mesh: THREE.Mesh; tile: BuildingTile; block: Block } | null = null
 
-    constructor(origin: Origin, onChange: () => void) {
+    /** `wallsStartFirst`: whether triangles take their constant values from their first corner, not their last. */
+    constructor(origin: Origin, wallsStartFirst: boolean, onChange: () => void) {
         this.#origin = origin
+        this.#wallsStartFirst = wallsStartFirst
         this.#loader = new Loader({
             concurrency: CONCURRENT,
             cancel: true,
@@ -97,6 +105,18 @@ export class Buildings {
     setFlat(flat: boolean): void {
         this.#elevation.value = flat ? 0 : 1
         this.clearHighlight()
+    }
+
+    setDetail(detail: Detail): void {
+        const value = DETAILS.indexOf(detail)
+        if (value === this.#detail.value) return
+        this.#detail.value = value
+        this.clearHighlight() // its roof may have changed
+    }
+
+    /** Lights the windows, from 0 to 1. */
+    setGlow(glow: number): void {
+        this.#glow.value = glow
     }
 
     /** Puts everything where it belongs after the scene's origin moved. */
@@ -202,16 +222,21 @@ export class Buildings {
     #add(key: string, { chunks, verticalScale }: CityModel): void {
         const [z, x, y] = key.split('/').map(Number)
         const tile: BuildingTile = { tile: { z, x, y }, verticalScale, blocks: [] }
+        const tileMetres = metresPerWorldUnit(worldToLonLat((x + 0.5) / 2 ** z, (y + 0.5) / 2 ** z)[1]) / 2 ** z
         for (const chunk of chunks) {
-            const buffer = new THREE.InterleavedBuffer(chunk.vertices, VERTEX_STRIDE)
+            const drawn = createFacades(chunk, tile.tile, tileMetres, verticalScale)
+            const buffer = new THREE.InterleavedBuffer(drawn.vertices, VERTEX_STRIDE)
             const geometry = new THREE.BufferGeometry()
             geometry.setAttribute('position', new THREE.InterleavedBufferAttribute(buffer, 3, 0, true))
             geometry.setAttribute('aElevation', new THREE.InterleavedBufferAttribute(buffer, 1, 3, true))
-            geometry.setIndex(new THREE.BufferAttribute(chunk.indices, 1))
+            geometry.setAttribute('aWall', new THREE.BufferAttribute(drawn.walls, 4, true))
+            geometry.setAttribute('aLook', new THREE.BufferAttribute(drawn.looks, 4))
+            geometry.setIndex(new THREE.BufferAttribute(this.#wallsStartFirst ? drawn.indices : firstCornersLast(drawn.indices), 1))
 
             const grown = { value: 0 }
-            const mesh = new THREE.Mesh(geometry, createBuildingMaterial({ uElevation: this.#elevation, uGrown: grown }, verticalScale))
-            const block: Block = { chunk, mesh, grown, active: false, distance: Infinity }
+            const uniforms = { uElevation: this.#elevation, uDetail: this.#detail, uGlow: this.#glow, uGrown: grown }
+            const mesh = new THREE.Mesh(geometry, createBuildingMaterial(uniforms, verticalScale))
+            const block: Block = { chunk, drawn, mesh, grown, active: false, distance: Infinity }
             this.#place(tile, block, mesh)
             geometry.boundingSphere = this.#boundsOf(chunk, mesh.scale)
             mesh.visible = false
@@ -227,7 +252,7 @@ export class Buildings {
      * scale, hence the division.
      */
     #boundsOf({ yRange: [low, high] }: MeshChunk, scale: THREE.Vector3): THREE.Sphere {
-        const radius = Math.hypot(scale.x, scale.z, (high - low) / 2) / Math.max(scale.x, scale.y, scale.z)
+        const radius = Math.hypot(scale.x, scale.z, (high - low) / 2 + MAX_RISE_METRES) / Math.max(scale.x, scale.y, scale.z)
         return new THREE.Sphere(new THREE.Vector3(0, (low + high) / 2 / scale.y, 0), radius * 1.05)
     }
 
@@ -240,20 +265,24 @@ export class Buildings {
 
     /** Draws a coloured copy of one building over the original. */
     #setHighlight(tile: BuildingTile, block: Block, building: number): void {
-        const { vertices, indices, buildingStarts } = block.chunk
+        const { vertices, indices, buildingStarts, walls, looks } = block.drawn
+        const pitched = this.#detail.value > 0
         const elevated = this.#elevation.value === 1
         const corners = indices.subarray(buildingStarts[building], buildingStarts[building + 1] ?? indices.length)
         const positions = new Float32Array(corners.length * 3)
         for (const [i, vertex] of corners.entries()) {
             const at = vertex * VERTEX_STRIDE
             positions[i * 3] = vertices[at] / INT16_MAX
-            positions[i * 3 + 1] = (vertices[at + 1] + (elevated ? vertices[at + 3] : 0)) / INT16_MAX
+            const rise = pitched && looks[vertex * 4 + 2] >= RIDGE ? walls[vertex * 4 + 2] : 0
+            positions[i * 3 + 1] = (vertices[at + 1] + rise + (elevated ? vertices[at + 3] : 0)) / INT16_MAX
             positions[i * 3 + 2] = vertices[at + 2] / INT16_MAX
         }
         const geometry = new THREE.BufferGeometry()
         geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3))
         const material = new THREE.MeshLambertMaterial({
             color: HIGHLIGHT_COLOR,
+            emissive: HIGHLIGHT_COLOR,
+            emissiveIntensity: this.#glow.value * 0.4, // seen at night too
             flatShading: true,
             polygonOffset: true, // wins over the original in the same place
             polygonOffsetFactor: -2,

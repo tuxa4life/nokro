@@ -1,16 +1,20 @@
+import { DETAILS } from './scene/facades.ts'
+import { TIMES } from './scene/moods.ts'
 import type { WorldSettings } from './scene/World.ts'
 
 const STORAGE_KEY = 'nokro-settings'
 const TIP_KEY = 'nokro-speed-tip'
 export const RADIUS = { min: 500, max: 5000, step: 250 }
 
-const DEFAULTS: WorldSettings = { radius: RADIUS.max, flat: false, showMap: true }
+const DEFAULTS: WorldSettings = { radius: RADIUS.max, flat: false, showMap: true, detail: 'windows', time: 'day' }
 
 export const loadSettings = (): WorldSettings => {
     try {
         const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}') as Partial<WorldSettings>
         const radius = Math.min(RADIUS.max, Math.max(RADIUS.min, Number(saved.radius) || DEFAULTS.radius))
-        return { ...DEFAULTS, ...saved, radius }
+        const detail = DETAILS.find((known) => known === saved.detail) ?? DEFAULTS.detail
+        const time = TIMES.find((known) => known === saved.time) ?? DEFAULTS.time
+        return { ...DEFAULTS, ...saved, radius, detail, time }
     } catch {
         return DEFAULTS // storage is blocked or holds something else
     }

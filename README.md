@@ -40,7 +40,7 @@ This runs the backend on port 3001 and the frontend on http://localhost:3000.
 | Click | about a building | | |
 | `/` | search | | |
 
-The settings have a slider for how far buildings are shown (0.5 to 5 km, the default), and can switch off the hills or the map on the ground.
+The settings have a slider for how far buildings are shown (0.5 to 5 km, the default), the time of day (day, sunset or night with lit windows), a choice of building detail (plain, colours, or colours and windows, the default), and can switch off the hills or the map on the ground.
 
 ## Project structure
 
@@ -72,7 +72,9 @@ shared/     types, projection, terrain grid and the binary model format used by 
 
 **Buildings.** The backend turns vector tiles of about 2 km into meshes: outlines in detail use their parts instead, courtyards become holes, and each building stands on the lowest ground around it. A tile consists of 16 blocks that rise and sink one by one at the edge of your building distance. At most 200,000 buildings are shown, the nearest first, and none from higher than 7 km.
 
-**Heights** are true to scale. They come from the `height` tag, or else from the number of floors. A building with neither gets 3 floors.
+**Facades** are made up in the browser: a building's height and floor area decide whether it looks like a house, apartments, an office, a tower or a hall, and its position picks the colours, so it looks the same on every visit. Neighbourhoods lean towards warm or cool colours. Small buildings with tiled roofs get a hipped or gabled one on top of their mapped height. A shader draws the windows. None of this costs downloads. Exports do not include them.
+
+**Heights** are true to scale. They come from the `height` tag, or else from the number of floors. A building with neither gets 1 floor.
 
 **Performance.** Vertices are 16-bit integers from the server to the graphics card, nothing is drawn while nothing changes, and finished tiles are kept on disk (`backend/.cache`), so a second visit is instant.
 

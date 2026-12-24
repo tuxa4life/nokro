@@ -1,10 +1,12 @@
 import { lonLatToWorld, worldToLonLat } from '@nokro/shared'
 import * as THREE from 'three'
 import { Buildings, type PickedBuilding } from './Buildings.ts'
+import type { Detail } from './facades.ts'
 import { FlyControls } from './FlyControls.ts'
 import { Ground } from './Ground.ts'
+import { blendMoods, MOODS, type Mood, type Time } from './moods.ts'
 import { Origin } from './origin.ts'
-import { createSky, HORIZON_COLOR } from './sky.ts'
+import { Sky } from './sky.ts'
 import { Terrain } from './Terrain.ts'
 import { MAX_HEIGHT, MAX_LATITUDE, MIN_HEIGHT, type View } from './view.ts'
 
@@ -15,6 +17,8 @@ const MAX_BUILDING_HEIGHT = 7000
 /** Flying low follows the hills; above this the height above sea level stays the same. */
 const FOLLOW_HILLS_BELOW = 1500
 const MAX_FRAME_SECONDS = 0.1
+/** How long it takes the light to change to another time of day. */
+const MOOD_SECONDS = 1.2
 
 const MIN_WY = lonLatToWorld(0, MAX_LATITUDE)[1]
 const { clamp, degToRad, radToDeg, euclideanModulo } = THREE.MathUtils
@@ -24,6 +28,9 @@ export interface WorldSettings {
     radius: number
     flat: boolean
     showMap: boolean
+    /** How much of the buildings' facades is drawn. */
+    detail: Detail
+    time: Time
 }
 
 export interface WorldStatus {
@@ -48,8 +55,13 @@ export class World {
     readonly #renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
     readonly #scene = new THREE.Scene()
     readonly #camera = new THREE.PerspectiveCamera(60, 1, 1, 10_000)
-    readonly #fog = new THREE.Fog(HORIZON_COLOR)
-    readonly #sky = createSky()
+    readonly #fog = new THREE.Fog('#ffffff')
+    readonly #sky = new Sky()
+    readonly #sun = new THREE.DirectionalLight()
+    readonly #ambient = new THREE.AmbientLight()
+    /** The light at the moment, and the change it is going through. */
+    #mood: Mood
+    #moodChange: { from: Mood; to: Mood; progress: number } | null = null
 
     readonly #origin = new Origin()
     readonly #terrain: Terrain
@@ -74,7 +86,9 @@ export class World {
 
         this.#terrain = new Terrain(this.#invalidate)
         this.#ground = new Ground(this.#origin, this.#terrain, this.#renderer.capabilities.getMaxAnisotropy(), this.#invalidate)
-        this.#buildings = new Buildings(this.#origin, this.#invalidate)
+        const wallsStartFirst = this.#useFirstCorners()
+        this.#renderer.domElement.addEventListener('webglcontextrestored', this.#useFirstCorners)
+        this.#buildings = new Buildings(this.#origin, wallsStartFirst, this.#invalidate)
         this.#controls = new FlyControls(this.#camera, this.#renderer.domElement, {
             onChange: () => {
                 this.#moved = true
@@ -84,12 +98,9 @@ export class World {
             groundHit: this.#groundHit,
         })
 
-        // Together these leave flat ground exactly as bright as the map image.
-        const sun = new THREE.DirectionalLight('#ffffff', 1.55)
-        sun.position.set(0.55, 0.75, -0.4) // from the south-west
-        const upright = sun.position.clone().normalize().y * sun.intensity
-        this.#scene.add(this.#ground.group, this.#buildings.group, this.#sky, sun)
-        this.#scene.add(new THREE.AmbientLight('#ffffff', Math.PI - upright))
+        this.#scene.add(this.#ground.group, this.#buildings.group, this.#sky.mesh, this.#sun, this.#ambient)
+        this.#mood = MOODS[settings.time]
+        this.#showMood(this.#mood)
         this.#scene.fog = this.#fog
 
         this.#renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
@@ -153,10 +164,14 @@ export class World {
 
     applySettings(settings: WorldSettings): void {
         const height = this.#heightAboveGround()
-        const flatChanged = settings.flat !== this.#settings.flat
+        const { flat, detail, time } = this.#settings
+        const flatChanged = settings.flat !== flat
         this.#settings = settings
         this.#ground.setMapVisible(settings.showMap)
         this.#ground.setFlat(settings.flat)
+        this.#buildings.setDetail(settings.detail)
+        if (settings.detail !== detail) this.#events.onPick(null)
+        if (settings.time !== time) this.#moodChange = { from: this.#mood, to: MOODS[settings.time], progress: 0 }
         if (flatChanged) {
             this.#buildings.setFlat(settings.flat)
             this.#events.onPick(null)
@@ -182,10 +197,20 @@ export class World {
         this.#terrain.dispose()
         this.#ground.dispose()
         this.#buildings.dispose()
-        this.#sky.geometry.dispose()
-        this.#sky.material.dispose()
+        this.#sky.dispose()
         this.#renderer.dispose()
         this.#renderer.domElement.remove()
+    }
+
+    /**
+     * Lets triangles take constant values from their first corner. Most graphics
+     * cards work that way, and WebGL's own rule, the last one, slows them down.
+     * Returns whether the browser can.
+     */
+    readonly #useFirstCorners = (): boolean => {
+        const extension = this.#renderer.getContext().getExtension('WEBGL_provoking_vertex')
+        extension?.provokingVertexWEBGL(extension.FIRST_VERTEX_CONVENTION_WEBGL)
+        return extension !== null
     }
 
     #position(): [wx: number, wy: number] {
@@ -231,6 +256,7 @@ export class World {
             radius: height < MAX_BUILDING_HEIGHT ? this.#settings.radius : 0,
         })
         const growing = this.#buildings.animate(seconds)
+        const dawning = this.#changeMood(seconds)
         this.#ground.update({
             camera: this.#camera,
             wx,
@@ -242,8 +268,30 @@ export class World {
         this.#renderer.render(this.#scene, this.#camera)
 
         this.#report()
-        if (moving || growing) this.#invalidate()
+        if (moving || growing || dawning) this.#invalidate()
         else this.#lastFrame = 0
+    }
+
+    /** Moves the light towards the chosen time of day. Returns whether it is still changing. */
+    #changeMood(seconds: number): boolean {
+        const change = this.#moodChange
+        if (!change) return false
+        change.progress = Math.min(1, change.progress + seconds / MOOD_SECONDS)
+        this.#showMood(blendMoods(change.from, change.to, THREE.MathUtils.smoothstep(change.progress, 0, 1)))
+        if (change.progress === 1) this.#moodChange = null
+        return this.#moodChange !== null
+    }
+
+    #showMood(mood: Mood): void {
+        this.#mood = mood
+        this.#sky.setMood(mood)
+        this.#fog.color.copy(mood.horizon)
+        this.#sun.position.copy(mood.direction)
+        this.#sun.color.copy(mood.sun)
+        this.#sun.intensity = mood.sunIntensity
+        this.#ambient.color.copy(mood.ambient)
+        this.#ambient.intensity = mood.ambientIntensity
+        this.#buildings.setGlow(mood.windows)
     }
 
     /** Flies, lands and keeps the camera above ground. Returns whether it is still moving. */

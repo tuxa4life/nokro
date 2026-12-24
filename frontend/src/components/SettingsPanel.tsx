@@ -1,7 +1,13 @@
+import { DETAILS } from '../scene/facades.ts'
+import { TIMES } from '../scene/moods.ts'
 import type { WorldSettings } from '../scene/World.ts'
 import { RADIUS } from '../settings.ts'
 import Checkbox from './Checkbox.tsx'
+import Choice from './Choice.tsx'
 import { CONTROLS, isTouch } from './controlsHelp.ts'
+
+const DETAIL_NAMES = { plain: 'Plain', colours: 'Colours', windows: 'Windows' }
+const TIME_NAMES = { day: 'Day', sunset: 'Sunset', night: 'Night' }
 
 interface SettingsPanelProps {
     settings: WorldSettings
@@ -23,6 +29,27 @@ const SettingsPanel = ({ settings, onChange, buildings }: SettingsPanelProps) =>
             />
             <small>Now showing {buildings.toLocaleString('en')} buildings. Lower it if moving feels slow.</small>
         </label>
+        <div className="settings__choice">
+            <span aria-hidden="true">Time of day</span>
+            <Choice
+                label="Time of day"
+                options={TIMES}
+                names={TIME_NAMES}
+                value={settings.time}
+                onChange={(time) => onChange({ ...settings, time })}
+            />
+        </div>
+        <div className="settings__choice">
+            <span aria-hidden="true">Building detail</span>
+            <Choice
+                label="Building detail"
+                options={DETAILS}
+                names={DETAIL_NAMES}
+                value={settings.detail}
+                onChange={(detail) => onChange({ ...settings, detail })}
+            />
+            <small>Colours, windows and pitched roofs are imagined from each building's size.</small>
+        </div>
         <Checkbox label="Show hills" checked={!settings.flat} onChange={(on) => onChange({ ...settings, flat: !on })} />
         <Checkbox label="Show map on the ground" checked={settings.showMap} onChange={(showMap) => onChange({ ...settings, showMap })} />
         <dl className="settings__keys">
