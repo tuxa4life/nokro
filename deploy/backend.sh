@@ -7,6 +7,24 @@ set -eu
 
 ssh "$1" 'bash -s' <<'REMOTE'
 set -euo pipefail
+# Its own Node.js: Ubuntu's cannot run TypeScript, and other apps may depend on it.
+node_version=v24.14.1
+if [ "$(/opt/nokro-node/bin/node -v 2>/dev/null)" != "$node_version" ]; then
+    name=node-$node_version-linux-x64.tar.xz
+    download=$(mktemp -d)
+    (
+        cd "$download"
+        curl -fsSO "https://nodejs.org/dist/$node_version/$name"
+        curl -fsS "https://nodejs.org/dist/$node_version/SHASUMS256.txt" | grep " $name\$" | sha256sum -c --quiet
+        mkdir node
+        tar -xJf "$name" -C node --strip-components=1 --no-same-owner
+    )
+    rm -rf /opt/nokro-node
+    mv "$download/node" /opt/nokro-node
+    rm -r "$download"
+fi
+export PATH="/opt/nokro-node/bin:$PATH"
+
 id nokro >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin nokro
 [ -d /opt/nokro/.git ] || git clone --quiet https://github.com/Tuxa4Life/nokro.git /opt/nokro
 cd /opt/nokro
@@ -15,7 +33,7 @@ previous=$(git rev-parse HEAD)
 
 start() {
     git checkout --quiet --detach "$1"
-    npm ci --workspace backend --omit=dev --no-fund --no-audit --loglevel=error
+    npm ci --workspace backend --omit=dev --no-fund --no-audit --loglevel=error </dev/null
     install -m 644 deploy/nokro.service /etc/systemd/system/nokro.service
     install -m 644 deploy/nokro.env /etc/nokro.env
     systemctl daemon-reload
@@ -34,7 +52,7 @@ if start origin/main; then
 else
     journalctl -u nokro -n 30 --no-pager >&2
     echo "The new version does not start. Going back to $previous." >&2
-    start "$previous" || true
+    start "$previous" || systemctl stop nokro
     exit 1
 fi
 REMOTE

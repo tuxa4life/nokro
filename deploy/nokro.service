@@ -9,7 +9,7 @@ WorkingDirectory=/opt/nokro/backend
 Environment=NODE_ENV=production
 EnvironmentFile=/etc/nokro.env
 CacheDirectory=nokro
-ExecStart=/usr/bin/node src/server.ts
+ExecStart=/opt/nokro-node/bin/node src/server.ts
 Restart=always
 RestartSec=3
 
