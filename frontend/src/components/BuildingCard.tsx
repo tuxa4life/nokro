@@ -1,4 +1,4 @@
-import type { BuildingInfo } from '@atlas/shared'
+import type { BuildingInfo } from '@nokro/shared'
 import { useEffect, useState } from 'react'
 import { fetchBuildingInfo } from '../api/client.ts'
 import type { PickedBuilding } from '../scene/Buildings.ts'

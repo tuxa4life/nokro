@@ -1,4 +1,4 @@
-import { BUILDING_ZOOM, INT16_MAX, VERTEX_STRIDE, type CityModel, type MeshChunk } from '@atlas/shared'
+import { BUILDING_ZOOM, INT16_MAX, VERTEX_STRIDE, type CityModel, type MeshChunk } from '@nokro/shared'
 import * as THREE from 'three'
 import { fetchBuildings } from '../api/client.ts'
 import { createBuildingMaterial } from './buildingMaterial.ts'
@@ -17,8 +17,8 @@ const LOAD_AHEAD_METRES = 400
 const KEEP_METRES = 2500
 /** Blocks leave a bit further out than they enter, or they would flicker at the edge. */
 const LEAVE_FACTOR = 1.08
-/** Beyond this the nearest win, whatever the distance setting. Keeps dense cities smooth. */
-export const MAX_BUILDINGS = 40_000
+/** A safety net, beyond which the nearest win. Even Tokyo has fewer within the largest distance. */
+export const MAX_BUILDINGS = 200_000
 const HIGHLIGHT_COLOR = '#ff8a1f'
 
 /** About 450 m of city, shown and hidden as a whole. */

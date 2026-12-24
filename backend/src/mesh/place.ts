@@ -1,4 +1,4 @@
-import { elevationAt, lonLatToWorld, type TerrainGrid } from '@atlas/shared'
+import { elevationAt, lonLatToWorld, type TerrainGrid } from '@nokro/shared'
 import { worldToScene, type SceneFrame } from '../geo/frame.ts'
 import type { Ring } from '../geo/polygon.ts'
 import type { Building } from '../osm/footprints.ts'

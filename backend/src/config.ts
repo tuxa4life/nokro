@@ -29,8 +29,10 @@ export const config = {
         : ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter'],
     /** Overpass rejects generic clients (HTTP 406), so requests must name the app. */
     userAgent: env.USER_AGENT ?? 'osm-buildings-3d/1.0',
-    /** Limit for one export. */
+    /** Limits for one export, and how many are made at the same time. */
     maxBuildings: number('MAX_BUILDINGS', 60_000),
+    maxAreaKm2: number('MAX_AREA_KM2', 100),
+    maxExports: number('MAX_EXPORTS', 2),
     /** Where finished map areas are kept, how much of them, and until when they count as up to date. */
     cacheDir: env.CACHE_DIR || fileURLToPath(new URL('../.cache', import.meta.url)),
     cacheBytes: number('CACHE_MB', 2000) * 1024 * 1024,

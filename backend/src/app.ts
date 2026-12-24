@@ -12,7 +12,7 @@ import {
     type ErrorBody,
     type ExportFormat,
     type ModelEvent,
-} from '@atlas/shared'
+} from '@nokro/shared'
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyServerOptions } from 'fastify'
 import { parseAreaKey } from './areas/areaKey.ts'
 import type { AreaModels } from './areas/areaModels.ts'
@@ -70,7 +70,10 @@ export const createApp = (
     logger: FastifyServerOptions['logger'] = false,
 ): FastifyInstance => {
     const app = Fastify({ logger })
-    if (config.corsOrigins.length > 0) app.register(cors, { origin: config.corsOrigins })
+    // A single origin is always sent, whoever asks. Otherwise a cache in front of
+    // this server could keep a reply without it and break the site.
+    const [origin, ...others] = config.corsOrigins
+    if (origin) app.register(cors, { origin: others.length > 0 ? config.corsOrigins : origin })
 
     app.setErrorHandler<Error & { statusCode?: number; validation?: unknown }>((error, request, reply): ErrorBody => {
         if (error instanceof PublicError || error.validation) {
@@ -177,7 +180,7 @@ export const createApp = (
             .send(stream)
     })
 
-    app.get<{ Params: { key: string }; Querystring: { format: ExportFormat; elevation: boolean } }>(
+    app.get<{ Params: { key: string }; Querystring: { format: ExportFormat; terrain: boolean } }>(
         '/api/models/:key/export',
         {
             schema: {
@@ -186,19 +189,19 @@ export const createApp = (
                     required: ['format'],
                     properties: {
                         format: { type: 'string', enum: EXPORT_FORMATS },
-                        elevation: { type: 'boolean', default: true },
+                        terrain: { type: 'boolean', default: true },
                     },
                 },
             },
         },
         async (request, reply) => {
-            const { format, elevation } = request.query
+            const { format, terrain: withTerrain } = request.query
             const model = await areas.get(request.params.key, { signal: clientSignal(reply), onProgress: ignoreProgress })
             const { contentType, write } = EXPORTERS[format]
             return reply
                 .header('Content-Type', contentType)
                 .header('Content-Disposition', `attachment; filename="model.${format}"`)
-                .send(Readable.from(write(model, elevation)))
+                .send(Readable.from(write(model, withTerrain)))
         },
     )
 

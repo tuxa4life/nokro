@@ -1,4 +1,4 @@
-import { BUILDING_ZOOM, lonLatToWorld } from '@atlas/shared'
+import { BUILDING_ZOOM, lonLatToWorld } from '@nokro/shared'
 import { PbfWriter } from 'pbf'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fetchBuildings, readBuildings } from './vectorTiles.ts'

@@ -1,5 +1,5 @@
 import { gunzipSync } from 'node:zlib'
-import { decodeModel, worldToLonLat, type CityModel, type GridArea, type TerrainGrid } from '@atlas/shared'
+import { decodeModel, worldToLonLat, type CityModel, type GridArea, type TerrainGrid } from '@nokro/shared'
 import { describe, expect, it, vi } from 'vitest'
 import { BuildCache } from '../cache/buildCache.ts'
 import type { DiskCache } from '../cache/diskCache.ts'

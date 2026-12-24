@@ -1,4 +1,4 @@
-import type { Place } from '@atlas/shared'
+import type { Place } from '@nokro/shared'
 import { useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react'
 import { searchPlaces } from '../api/client.ts'
 import { useError } from '../context/ErrorContext.tsx'

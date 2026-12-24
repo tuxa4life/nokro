@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { elevationAt, lonLatToWorld, packHeights, terrainTileArea, unpackHeights, worldToLonLat, type TerrainGrid } from './index.ts'
+import { boundsOfCircle, circleWithin, elevationAt, lonLatToWorld, packHeights, terrainTileArea, unpackHeights, worldToLonLat, type TerrainGrid } from './index.ts'
 
 describe('mercator', () => {
     it('puts null island in the middle of the world', () => {
@@ -22,6 +22,19 @@ describe('mercator', () => {
         // OSM wiki example: Tokyo (35.6590699, 139.7006793) at zoom 18.
         const [wx, wy] = lonLatToWorld(139.7006793, 35.6590699)
         expect([Math.floor(wx * 2 ** 18), Math.floor(wy * 2 ** 18)]).toEqual([232798, 103246])
+    })
+})
+
+describe('circles', () => {
+    it('survive a trip through their bounds', () => {
+        const circle = { wx: 0.62, wy: 0.37, radius: 0.0001 }
+        const back = circleWithin(boundsOfCircle(circle))
+        for (const key of ['wx', 'wy', 'radius'] as const) expect(back[key]).toBeCloseTo(circle[key], 12)
+    })
+
+    it('fit the shorter side', () => {
+        const { radius } = circleWithin({ south: -1, north: 1, west: -5, east: 5 })
+        expect(radius).toBeCloseTo(1 / 360, 5)
     })
 })
 

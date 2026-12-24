@@ -1,5 +1,5 @@
 import { classifyRings, VectorTile } from '@mapbox/vector-tile'
-import { BUILDING_ZOOM, worldToLonLat } from '@atlas/shared'
+import { BUILDING_ZOOM, worldToLonLat } from '@nokro/shared'
 import { PbfReader } from 'pbf'
 import { config } from '../config.ts'
 import { PublicError } from '../errors.ts'

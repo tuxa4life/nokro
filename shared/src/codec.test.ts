@@ -28,7 +28,9 @@ const model: CityModel = {
 
 describe('model codec', () => {
     it('returns exactly what was encoded', () => {
-        expect(decodeModel(encodeModel(model).buffer)).toEqual(model)
+        expect(decodeModel(encodeModel(model).buffer)).toStrictEqual(model)
+        const withTerrain: CityModel = { ...model, terrain: { verticalScale: 3, chunks: model.chunks.toReversed() } }
+        expect(decodeModel(encodeModel(withTerrain).buffer)).toStrictEqual(withTerrain)
     })
 
     it('rejects anything that is not a model', () => {
@@ -48,5 +50,6 @@ describe('areaKey', () => {
         const area = { south: 41.685, west: 44.795, north: 41.7, east: 44.815 }
         expect(areaKey(area)).toBe('area-41.68500,44.79500,41.70000,44.81500')
         expect(areaKey({ ...area, south: 41.6850001 })).toBe(areaKey(area))
+        expect(areaKey(area, true)).toBe('circle-41.68500,44.79500,41.70000,44.81500')
     })
 })

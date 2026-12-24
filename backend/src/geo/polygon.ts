@@ -18,6 +18,9 @@ export const signedArea = (ring: Ring): number => {
     return doubled / 2
 }
 
+/** Returns the ring running clockwise (negative area) or the reverse. */
+export const wound = (ring: Ring, clockwise: boolean): Ring => (signedArea(ring) < 0 === clockwise ? ring : ring.toReversed())
+
 export const pointInRing = ([x, y]: Point, ring: Ring): boolean => {
     let inside = false
     for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {

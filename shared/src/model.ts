@@ -23,12 +23,18 @@ export interface MeshChunk {
     buildingStarts: Uint32Array
 }
 
-export interface CityModel {
+export interface ChunkedMesh {
+    verticalScale: number
+    chunks: MeshChunk[]
+}
+
+/** The mesh of the buildings, and what belongs with it. */
+export interface CityModel extends ChunkedMesh {
     buildingCount: number
     /** Things the user should know, e.g. that buildings were left out. */
     notices: string[]
-    verticalScale: number
-    chunks: MeshChunk[]
+    /** The ground of an exported area, as a closed solid. Building tiles have none. */
+    terrain?: ChunkedMesh
 }
 
 export const VERTEX_STRIDE = 4

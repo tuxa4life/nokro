@@ -2,7 +2,7 @@
   "version": "0.0.1",
   "configurations": [
     {
-      "name": "atlas3d-dev",
+      "name": "nokro-dev",
       "runtimeExecutable": "npm",
       "runtimeArgs": ["run", "start"],
       "port": 3000,

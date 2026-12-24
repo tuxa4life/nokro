@@ -1,0 +1,40 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { dismissSpeedTip, loadSettings, saveSettings, wantsSpeedTip } from './settings.ts'
+
+const stored = new Map<string, string>()
+beforeEach(() => {
+    stored.clear()
+    vi.stubGlobal('localStorage', {
+        getItem: (key: string) => stored.get(key) ?? null,
+        setItem: (key: string, value: string) => stored.set(key, value),
+    })
+})
+const store = (settings: object) => stored.set('nokro-settings', JSON.stringify(settings))
+
+describe('settings', () => {
+    it('show buildings as far as possible by default', () => {
+        expect(loadSettings()).toEqual({ radius: 5000, flat: false, showMap: true })
+    })
+
+    it('remember every choice', () => {
+        saveSettings({ radius: 1500, flat: false, showMap: false })
+        expect(loadSettings()).toEqual({ radius: 1500, flat: false, showMap: false })
+    })
+
+    it('survive nonsense and blocked storage', () => {
+        store({ radius: 90_000 })
+        expect(loadSettings().radius).toBe(5000)
+        stored.set('nokro-settings', '{')
+        expect(loadSettings().radius).toBe(5000)
+        vi.stubGlobal('localStorage', undefined)
+        expect(loadSettings().radius).toBe(5000)
+        expect(() => saveSettings(loadSettings())).not.toThrow()
+        expect(wantsSpeedTip()).toBe(true)
+    })
+
+    it('give the tip about speed until it is dismissed', () => {
+        expect(wantsSpeedTip()).toBe(true)
+        dismissSpeedTip()
+        expect(wantsSpeedTip()).toBe(false)
+    })
+})

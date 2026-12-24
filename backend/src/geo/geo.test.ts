@@ -1,4 +1,4 @@
-import { lonLatToWorld, metresPerWorldUnit } from '@atlas/shared'
+import { lonLatToWorld, metresPerWorldUnit } from '@nokro/shared'
 import { describe, expect, it } from 'vitest'
 import { boundsAround, createFrame, tileFrame, worldToScene } from './frame.ts'
 import { assembleRings, cleanRing, signedArea, type Point } from './polygon.ts'

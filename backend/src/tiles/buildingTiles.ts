@@ -8,7 +8,7 @@ import {
     TERRAIN_MAX_LEVEL,
     TERRAIN_SEGMENTS,
     type CityModel,
-} from '@atlas/shared'
+} from '@nokro/shared'
 import type { BuildCache, BuildContext } from '../cache/buildCache.ts'
 import { boundsOf, tileFrame } from '../geo/frame.ts'
 import { buildChunks, type SceneBuilding } from '../mesh/buildings.ts'

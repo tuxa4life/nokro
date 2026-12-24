@@ -1,4 +1,4 @@
-import type { Place } from '@atlas/shared'
+import type { Place } from '@nokro/shared'
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import BuildingCard from './components/BuildingCard.tsx'
 import IconButton from './components/IconButton.tsx'
@@ -7,12 +7,14 @@ import Message from './components/Message.tsx'
 import Minimap from './components/Minimap.tsx'
 import SearchBar from './components/SearchBar.tsx'
 import SettingsPanel from './components/SettingsPanel.tsx'
+import SpeedTip from './components/SpeedTip.tsx'
+import type { ExportJob } from './components/ExportDialog.tsx'
 import { useError } from './context/ErrorContext.tsx'
 import { DEFAULT_VIEW, locate } from './location.ts'
 import type { PickedBuilding } from './scene/Buildings.ts'
 import { formatView, lookedAt, parseView, viewOf, type View } from './scene/view.ts'
 import { World, type WorldSettings, type WorldStatus } from './scene/World.ts'
-import { loadSettings, saveSettings } from './settings.ts'
+import { dismissSpeedTip, loadSettings, saveSettings, wantsSpeedTip } from './settings.ts'
 
 // Leaflet is only needed once something gets exported.
 const ExportDialog = lazy(() => import('./components/ExportDialog.tsx'))
@@ -30,7 +32,9 @@ const App = () => {
     const [status, setStatus] = useState<WorldStatus>({ loading: false, struggling: false, buildings: 0 })
     const [picked, setPicked] = useState<PickedBuilding | null>(null)
     const [settingsOpen, setSettingsOpen] = useState(false)
-    const [exportCenter, setExportCenter] = useState<{ lat: number; lon: number } | null>(null)
+    const [tipOpen, setTipOpen] = useState(wantsSpeedTip)
+    const [exporting, setExporting] = useState<{ center: { lat: number; lon: number }; minimized: boolean } | null>(null)
+    const [job, setJob] = useState<ExportJob | null>(null)
 
     // Without a position in the address, start where the visitor is.
     const worldRef = useRef<World>(null)
@@ -85,7 +89,8 @@ const App = () => {
         }
     }, [world])
 
-    useEffect(() => world?.setEnabled(exportCenter === null), [world, exportCenter])
+    const exportOpen = exporting !== null && !exporting.minimized
+    useEffect(() => world?.setEnabled(!exportOpen), [world, exportOpen])
 
     const changeSettings = (changed: WorldSettings) => {
         setSettings(changed)
@@ -116,7 +121,28 @@ const App = () => {
         world?.clearPick()
         setPicked(null)
     }, [world])
-    const closeExport = useCallback(() => setExportCenter(null), [])
+    const closeExport = () => {
+        setExporting(null)
+        setJob(null)
+    }
+    const minimizeExport = (minimized: boolean) => setExporting((current) => current && { ...current, minimized })
+    const openExport = () => {
+        // There is one export at a time, so this brings back a minimized one.
+        if (exporting) minimizeExport(false)
+        else if (world) setExporting({ center: lookedAt(world.view), minimized: false })
+    }
+
+    const closeTip = () => {
+        setTipOpen(false)
+        dismissSpeedTip()
+    }
+    const toggleSettings = () => {
+        setSettingsOpen(!settingsOpen)
+        closeTip()
+    }
+
+    const exportState = job && (job.failed ? 'failed' : 'busy')
+    const exportLabel = !job ? 'Export as a 3D file' : `${job.failed ? 'Export failed' : 'Downloading'}: ${job.message} Click to show.`
 
     return (
         <main ref={sceneRef} className="scene">
@@ -125,15 +151,22 @@ const App = () => {
                     <SearchBar onSelect={(place: Place) => world?.jumpTo(viewOf(place.lat, place.lon))} />
                     <IconButton icon="locate" label="Go to my location" onClick={goToMe} />
                     <IconButton icon="share" label="Copy a link to this view" onClick={share} />
-                    <IconButton icon="download" label="Export buildings as a 3D file" onClick={() => world && setExportCenter(lookedAt(world.view))} />
-                    <IconButton icon="settings" label="Settings and controls" pressed={settingsOpen} onClick={() => setSettingsOpen(!settingsOpen)} />
+                    <IconButton icon="download" label={exportLabel} state={exportState ?? undefined} onClick={openExport} />
+                    <IconButton icon="settings" label="Settings and controls" pressed={settingsOpen} onClick={toggleSettings} />
                 </div>
+                {tipOpen && world && <SpeedTip onOpenSettings={toggleSettings} onDismiss={closeTip} />}
                 {settingsOpen && <SettingsPanel settings={settings} onChange={changeSettings} buildings={status.buildings} />}
                 <div role="status" className={`status ${!start || status.loading || status.struggling ? '' : 'status--idle'}`}>
                     {!start ? 'Finding your location...' : status.struggling ? 'Part of the map is not loading. Trying again...' : 'Loading buildings...'}
                 </div>
-                <Message />
+                {!exportOpen && <Message />}
             </div>
+            {/* The toolbar is behind the export window, but what it has to say should not be. */}
+            {exportOpen && (
+                <div className="topbar topbar--front">
+                    <Message />
+                </div>
+            )}
 
             {world && <Minimap world={world} radius={settings.radius} />}
             {world && <KeyHints world={world} />}
@@ -145,9 +178,16 @@ const App = () => {
                 <span> · Search by Photon · Terrain by Mapzen</span>
             </p>
 
-            {exportCenter && (
+            {exporting && (
                 <Suspense fallback={null}>
-                    <ExportDialog center={exportCenter} onClose={closeExport} />
+                    <ExportDialog
+                        {...exporting}
+                        job={job}
+                        onJob={setJob}
+                        onMinimize={() => minimizeExport(true)}
+                        onDownloaded={() => setExporting((current) => (current?.minimized ? null : current))}
+                        onClose={closeExport}
+                    />
                 </Suspense>
             )}
         </main>

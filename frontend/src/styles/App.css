@@ -51,6 +51,10 @@ body, html, #root {
     pointer-events: auto;
 }
 
+.topbar--front {
+    z-index: 6;
+}
+
 .topbar__tools {
     display: flex;
     align-items: center;
@@ -135,6 +139,89 @@ body, html, #root {
 .icon-btn[aria-pressed='true'] {
     background: rgba(0, 123, 255, 0.14);
     color: #0062cc;
+}
+
+.icon-btn--busy,
+.icon-btn--failed {
+    position: relative;
+}
+
+.icon-btn--busy {
+    color: #0062cc;
+}
+
+.icon-btn--busy::after,
+.icon-btn--failed::after {
+    content: '';
+    position: absolute;
+    border-radius: 50%;
+}
+
+.icon-btn--busy::after {
+    inset: 1px;
+    border: 3px solid rgba(0, 123, 255, 0.2);
+    border-top-color: #007bff;
+    animation: spin 0.9s linear infinite;
+}
+
+.icon-btn--busy svg {
+    scale: 0.8;
+}
+
+.icon-btn--failed::after {
+    content: '!';
+    top: 1px;
+    right: 1px;
+    width: 16px;
+    height: 16px;
+    background: #c93a2b;
+    color: #fff;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 16px;
+}
+
+@keyframes spin {
+    to {
+        rotate: 360deg;
+    }
+}
+
+.tip {
+    position: relative;
+    align-self: flex-end;
+    width: min(320px, 100%);
+    margin-top: 4px;
+    padding: 14px 16px;
+    border-radius: 12px;
+    background: #fff;
+    box-shadow: 0 4px 18px rgba(20, 40, 60, 0.3);
+    font-size: 14px;
+    animation: message-in 0.3s ease;
+}
+
+/* An arrow to the middle of the settings button, the last one in the toolbar. */
+.tip::before {
+    content: '';
+    position: absolute;
+    top: -7px;
+    right: 17px;
+    width: 14px;
+    height: 14px;
+    background: inherit;
+    rotate: 45deg;
+}
+
+.tip__buttons {
+    display: flex;
+    gap: 8px;
+    margin-top: 12px;
+}
+
+.tip__buttons .ui-btn {
+    margin: 0;
+    padding: 8px 10px;
+    font-size: 14px;
 }
 
 .settings {
@@ -237,6 +324,28 @@ body, html, #root {
     bottom: 16px;
     width: 180px;
     height: 180px;
+    transition: width 0.3s cubic-bezier(0.2, 0.8, 0.2, 1), height 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@media (hover: hover) {
+    .minimap:hover {
+        width: 220px;
+        height: 220px;
+    }
+}
+
+/* Leaves room for the toolbar. */
+.minimap.minimap--open {
+    z-index: 2;
+    width: min(1000px, calc(100vw - 32px));
+    height: min(720px, calc(100dvh - 116px));
+}
+
+/* Catches the click that closes the open map, before it reaches the world. */
+.minimap__outside {
+    position: absolute;
+    z-index: 1;
+    inset: 0;
 }
 
 .minimap__map {
@@ -245,78 +354,97 @@ body, html, #root {
     height: 100%;
     overflow: hidden;
     border: 3px solid rgba(255, 255, 255, 0.9);
-    border-radius: 50%;
+    border-radius: 18px;
     background: #e8e6e1;
     box-shadow: 0 2px 12px rgba(20, 40, 60, 0.3);
     cursor: pointer;
+    touch-action: none;
+    user-select: none;
 }
 
-/* The border would otherwise shift the middle of the map. */
+.minimap--open .minimap__map {
+    cursor: grab;
+}
+
+.minimap--open .minimap__map:active {
+    cursor: grabbing;
+}
+
+/* Everything on the map is placed from its middle, so it may have any size. */
 .minimap__layer,
-.minimap__range,
-.minimap__arrow {
+.minimap__here {
     position: absolute;
-}
-
-.minimap__layer {
-    top: -3px;
-    left: -3px;
+    top: 50%;
+    left: 50%;
+    pointer-events: none;
 }
 
 .minimap__layer img {
     position: absolute;
-    width: 256px;
-    height: 256px;
-    user-select: none;
+}
+
+.minimap__range,
+.minimap__arrow {
+    position: absolute;
+    translate: -50% -50%;
 }
 
 .minimap__range {
-    top: 50%;
-    left: 50%;
     aspect-ratio: 1;
-    translate: -50% -50%;
     border: 1.5px solid rgba(0, 123, 255, 0.5);
     border-radius: 50%;
     background: rgba(0, 123, 255, 0.07);
-    pointer-events: none;
 }
 
 .minimap__arrow {
-    top: calc(50% - 26px);
-    left: calc(50% - 26px);
     width: 52px;
     height: 52px;
-    pointer-events: none;
 }
 
-.minimap__compass {
+.minimap__buttons {
     position: absolute;
-    top: 0;
-    right: 0;
+    top: 9px;
+    right: 9px;
     display: grid;
-    place-items: center;
-    width: 38px;
-    height: 38px;
-    border: none;
-    border-radius: 50%;
+    gap: 6px;
+}
+
+.minimap__buttons .icon-btn {
+    width: 34px;
+    height: 34px;
     background: rgba(255, 255, 255, 0.94);
     box-shadow: 0 1px 6px rgba(20, 40, 60, 0.35);
-    cursor: pointer;
 }
 
-.minimap__height {
+.minimap__buttons .icon-btn:hover {
+    background: #e2eefc;
+}
+
+.minimap__height,
+.minimap__hint {
     position: absolute;
-    bottom: 8px;
-    left: 50%;
-    translate: -50% 0;
     padding: 2px 9px;
     border-radius: 10px;
     background: rgba(28, 38, 48, 0.72);
     color: #fff;
     font-size: 11px;
+    pointer-events: none;
+}
+
+.minimap__height {
+    bottom: 10px;
+    left: 50%;
+    translate: -50% 0;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
-    pointer-events: none;
+}
+
+.minimap__hint {
+    top: 12px;
+    left: 12px;
+    max-width: calc(100% - 70px);
+    padding: 6px 12px;
+    font-size: 13px;
 }
 
 .hints {
@@ -418,7 +546,18 @@ body, html, #root {
     background: rgba(20, 30, 40, 0.35);
 }
 
+/* Keeps its size, so that the map in it does not have to be laid out again. */
+.backdrop--hidden {
+    visibility: hidden;
+}
+
+/* Buttons animate everything, so they would stay behind for a moment. */
+.backdrop.backdrop--hidden * {
+    transition: none;
+}
+
 .dialog {
+    position: relative;
     display: flex;
     flex-direction: column;
     gap: 12px;
@@ -450,8 +589,43 @@ body, html, #root {
     font-size: 18px;
 }
 
+.dialog__window {
+    display: flex;
+    gap: 2px;
+}
+
+.dialog__question {
+    position: absolute;
+    z-index: 1;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    padding: 16px;
+    border-radius: inherit;
+    background: rgba(20, 30, 40, 0.45);
+}
+
+.dialog__question > section {
+    display: grid;
+    gap: 10px;
+    width: min(380px, 100%);
+    padding: 20px;
+    background: #fff;
+}
+
+.dialog__answers {
+    display: flex;
+    gap: 8px;
+    margin-top: 6px;
+}
+
+.dialog__answers .ui-btn {
+    margin: 0;
+}
+
 .dialog__map {
     position: relative;
+    isolation: isolate; /* Leaflet's layers go up to 1000 */
     user-select: none;
     flex: 1;
     min-height: 0;
@@ -459,40 +633,56 @@ body, html, #root {
     border-radius: 8px;
 }
 
+/* Also over the area drawn on the map, which Leaflet gives a pointer of its own. */
+.dialog__map--selecting .leaflet-container,
+.dialog__map--selecting .leaflet-interactive {
+    cursor: crosshair;
+}
+
 .dialog__select {
     position: absolute;
     z-index: 1000;
-    top: 0;
+    top: 10px;
     right: 10px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+    max-width: calc(100% - 70px);
 }
 
-.formats {
+.dialog__select .ui-btn {
+    width: 190px;
+    margin: 0;
+}
+
+.choice {
     display: flex;
     border: none;
     border-radius: 6px;
     background: #e6ebf0;
 }
 
-.formats input {
+.choice input {
     position: absolute;
     opacity: 0;
 }
 
-.formats span {
+.choice span {
     display: block;
     padding: 9px 16px;
     border-radius: 6px;
     cursor: pointer;
 }
 
-.formats input:checked + span {
+.choice input:checked + span {
     background: #007bff;
     color: #fff;
 }
 
-.formats input:focus-visible + span,
+.choice input:focus-visible + span,
 .icon-btn:focus-visible,
-.minimap__compass:focus-visible {
+.minimap__map:focus-visible {
     outline: 2px solid rgba(0, 123, 255, 0.85);
     outline-offset: 2px;
 }
@@ -514,8 +704,8 @@ body, html, #root {
 
 @media (max-width: 560px) {
     .minimap {
-        scale: 0.7;
-        transform-origin: bottom left;
+        width: 130px;
+        height: 130px;
     }
 
     .hints {
@@ -534,7 +724,17 @@ body, html, #root {
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .message {
+    .message,
+    .tip {
         animation: none;
+    }
+
+    /* Slower instead of still, which would look stuck. */
+    .icon-btn--busy::after {
+        animation-duration: 3s;
+    }
+
+    .minimap {
+        transition: none;
     }
 }

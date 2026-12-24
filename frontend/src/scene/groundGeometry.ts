@@ -1,4 +1,4 @@
-import { TERRAIN_MAX_ZOOM, TERRAIN_SEGMENTS } from '@atlas/shared'
+import { TERRAIN_MAX_ZOOM, TERRAIN_SEGMENTS } from '@nokro/shared'
 import * as THREE from 'three'
 import type { TerrainTile } from './Terrain.ts'
 import { parentAt, type Tile } from './tiles.ts'

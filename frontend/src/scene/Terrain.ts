@@ -1,4 +1,4 @@
-import { elevationAt, TERRAIN_MAX_ZOOM, terrainTileArea, type TerrainGrid } from '@atlas/shared'
+import { elevationAt, TERRAIN_MAX_ZOOM, terrainTileArea, type TerrainGrid } from '@nokro/shared'
 import { fetchTerrain } from '../api/client.ts'
 import { Loader } from './Loader.ts'
 import { parentAt, tileKey, type Tile } from './tiles.ts'

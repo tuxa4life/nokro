@@ -1,4 +1,4 @@
-import { lonLatToWorld, worldToLonLat } from '@atlas/shared'
+import { lonLatToWorld, worldToLonLat } from '@nokro/shared'
 import * as THREE from 'three'
 import { Buildings, type PickedBuilding } from './Buildings.ts'
 import { FlyControls } from './FlyControls.ts'
@@ -103,7 +103,7 @@ export class World {
 
         // For inspecting the scene from the browser console.
         if (import.meta.env.DEV) {
-            Object.assign(window, { __atlas: { renderer: this.#renderer, scene: this.#scene, camera: this.#camera, world: this } })
+            Object.assign(window, { __nokro: { renderer: this.#renderer, scene: this.#scene, camera: this.#camera, world: this } })
         }
     }
 

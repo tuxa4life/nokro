@@ -33,6 +33,15 @@
     background: rgba(0, 123, 255, 0.6);
 }
 
+.ui-btn--danger {
+    color: white;
+    background: #c93a2b;
+}
+
+.ui-btn--danger:hover {
+    background: #a92e21;
+}
+
 .ui-btn:focus-visible {
     outline: 2px solid rgba(0, 123, 255, 0.85);
     outline-offset: 2px;

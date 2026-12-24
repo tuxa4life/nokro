@@ -1,4 +1,4 @@
-import { BUILDING_ZOOM, lonLatToWorld, metresPerWorldUnit, type GeoBounds } from '@atlas/shared'
+import { BUILDING_ZOOM, lonLatToWorld, metresPerWorldUnit, type GeoBounds } from '@nokro/shared'
 import type { Point } from './polygon.ts'
 
 export const boundsOf = (rings: Iterable<Point[]>): GeoBounds => {

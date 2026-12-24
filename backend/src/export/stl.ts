@@ -1,19 +1,18 @@
-import type { CityModel } from '@atlas/shared'
-import { exportPositions } from './positions.ts'
+import type { CityModel } from '@nokro/shared'
+import { exportParts } from './positions.ts'
 
 const HEADER_BYTES = 84
 const TRIANGLE_BYTES = 50
 
 /** Binary STL, about a fifth of the size of the text variant. */
-export function* toStl(model: CityModel, elevated: boolean): Generator<Buffer> {
+export function* toStl(model: CityModel, withTerrain: boolean): Generator<Buffer> {
+    const pieces = exportParts(model, withTerrain).flatMap((part) => part.pieces)
     const header = Buffer.alloc(HEADER_BYTES)
-    header.write('Atlas3D. Map data (c) OpenStreetMap contributors (ODbL)')
-    header.writeUInt32LE(model.chunks.reduce((n, chunk) => n + chunk.indices.length / 3, 0), 80)
+    header.write('nokro. Map data (c) OpenStreetMap contributors (ODbL)')
+    header.writeUInt32LE(pieces.reduce((n, piece) => n + piece.indices.length / 3, 0), 80)
     yield header
 
-    const positions = exportPositions(model, elevated)
-    for (const [i, { indices }] of model.chunks.entries()) {
-        const vertices = positions[i]
+    for (const { positions: vertices, indices } of pieces) {
         const out = Buffer.alloc((indices.length / 3) * TRIANGLE_BYTES)
         for (let t = 0, offset = 0; t < indices.length; t += 3, offset += TRIANGLE_BYTES) {
             const [a, b, c] = [indices[t] * 3, indices[t + 1] * 3, indices[t + 2] * 3]

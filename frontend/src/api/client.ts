@@ -8,7 +8,7 @@ import {
     type ExportFormat,
     type ModelEvent,
     type Place,
-} from '@atlas/shared'
+} from '@nokro/shared'
 import type { BuildingPosition } from '../scene/pick.ts'
 import { tilePath, type Tile } from '../scene/tiles.ts'
 
@@ -72,7 +72,8 @@ export async function* readEvents(body: ReadableStream<Uint8Array>): AsyncGenera
 interface ExportOptions {
     key: string
     format: ExportFormat
-    elevation: boolean
+    /** Include the ground. Without it, all buildings stand on one level. */
+    terrain: boolean
     signal: AbortSignal
     onProgress: (message: string) => void
 }
@@ -81,7 +82,7 @@ interface ExportOptions {
 export const exportArea = async ({
     key,
     format,
-    elevation,
+    terrain,
     signal,
     onProgress,
 }: ExportOptions): Promise<{ file: Blob; notices: string[] }> => {
@@ -95,6 +96,6 @@ export const exportArea = async ({
     if (!notices) throw new Error('The connection to the server was lost. Please try again.')
 
     onProgress('Downloading the file...')
-    const params = new URLSearchParams({ format, elevation: String(elevation) })
+    const params = new URLSearchParams({ format, terrain: String(terrain) })
     return { file: await (await request(`${path}/export?${params}`, signal)).blob(), notices }
 }

@@ -1,4 +1,4 @@
-import { packHeights, unpackHeights, type GridArea, type TerrainGrid } from '@atlas/shared'
+import { packHeights, unpackHeights, type GridArea, type TerrainGrid } from '@nokro/shared'
 import { PNG } from 'pngjs'
 import type { DiskCache } from '../cache/diskCache.ts'
 import { config } from '../config.ts'

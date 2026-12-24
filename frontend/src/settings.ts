@@ -1,9 +1,10 @@
 import type { WorldSettings } from './scene/World.ts'
 
-const STORAGE_KEY = 'atlas-settings'
-export const RADIUS = { min: 500, max: 4000, step: 250 }
+const STORAGE_KEY = 'nokro-settings'
+const TIP_KEY = 'nokro-speed-tip'
+export const RADIUS = { min: 500, max: 5000, step: 250 }
 
-const DEFAULTS: WorldSettings = { radius: 1500, flat: false, showMap: true }
+const DEFAULTS: WorldSettings = { radius: RADIUS.max, flat: false, showMap: true }
 
 export const loadSettings = (): WorldSettings => {
     try {
@@ -15,10 +16,23 @@ export const loadSettings = (): WorldSettings => {
     }
 }
 
-export const saveSettings = (settings: WorldSettings): void => {
+const save = (key: string, value: unknown): void => {
     try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(settings))
+        localStorage.setItem(key, JSON.stringify(value))
     } catch {
         // Private windows may refuse. The settings still apply until the page closes.
     }
 }
+
+export const saveSettings = (settings: WorldSettings): void => save(STORAGE_KEY, settings)
+
+/** Whether to explain what to do when it is slow: until the visitor has seen it once. */
+export const wantsSpeedTip = (): boolean => {
+    try {
+        return localStorage.getItem(TIP_KEY) === null
+    } catch {
+        return true
+    }
+}
+
+export const dismissSpeedTip = (): void => save(TIP_KEY, 'seen')

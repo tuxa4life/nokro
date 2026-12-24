@@ -1,5 +1,5 @@
 import { gzipSync } from 'node:zlib'
-import { terrainTileArea, unpackHeights, type BuildingInfo, type CityModel, type GridArea } from '@atlas/shared'
+import { terrainTileArea, unpackHeights, type BuildingInfo, type CityModel, type GridArea } from '@nokro/shared'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp, type Services } from './app.ts'
 import { PublicError } from './errors.ts'
@@ -100,6 +100,13 @@ describe('GET /api/models/:key', () => {
         expect(response.statusCode).toBe(200)
         expect(response.headers['content-disposition']).toContain(`model.${format}`)
         expect(response.rawPayload.length).toBeGreaterThan(200)
+    })
+
+    it('includes the terrain unless told not to', async () => {
+        services.areas.get.mockResolvedValue({ ...model, terrain: { chunks: model.chunks, verticalScale: model.verticalScale } })
+        const url = `/api/models/${AREA}/export?format=obj`
+        expect((await app().inject(url)).body).toContain('o terrain')
+        expect((await app().inject(`${url}&terrain=false`)).body).not.toContain('o terrain')
     })
 })
 

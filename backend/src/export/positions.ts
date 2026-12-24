@@ -1,4 +1,4 @@
-import { INT16_MAX, VERTEX_STRIDE, type CityModel, type MeshChunk } from '@atlas/shared'
+import { INT16_MAX, VERTEX_STRIDE, type ChunkedMesh, type CityModel, type MeshChunk } from '@nokro/shared'
 
 /** Real x, y, z positions of a chunk in scene units. */
 export const chunkPositions = (
@@ -16,9 +16,28 @@ export const chunkPositions = (
     return positions
 }
 
-/** Every chunk's positions, shifted so that the lowest point of the model is at y = 0. */
-export const exportPositions = (model: CityModel, elevated: boolean): Float32Array[] => {
-    const all = model.chunks.map((chunk) => chunkPositions(chunk, model.verticalScale, elevated))
+/** One object in the file. */
+export interface ExportPart {
+    name: 'city' | 'terrain'
+    pieces: { positions: Float32Array; indices: Uint16Array }[]
+}
+
+/**
+ * The buildings on their terrain, or the buildings alone on one level. Shifted
+ * so that the lowest point is at y = 0.
+ */
+export const exportParts = (model: CityModel, withTerrain: boolean): ExportPart[] => {
+    const partOf = (name: ExportPart['name'], { chunks, verticalScale }: ChunkedMesh): ExportPart => ({
+        name,
+        pieces: chunks.map((chunk) => ({
+            positions: chunkPositions(chunk, verticalScale, withTerrain),
+            indices: chunk.indices,
+        })),
+    })
+    const parts = [partOf('city', model)]
+    if (withTerrain && model.terrain) parts.push(partOf('terrain', model.terrain))
+
+    const all = parts.flatMap((part) => part.pieces.map((piece) => piece.positions))
     let lowest = Infinity
     for (const positions of all) {
         for (let i = 1; i < positions.length; i += 3) lowest = Math.min(lowest, positions[i])
@@ -26,5 +45,5 @@ export const exportPositions = (model: CityModel, elevated: boolean): Float32Arr
     for (const positions of all) {
         for (let i = 1; i < positions.length; i += 3) positions[i] -= lowest
     }
-    return all
+    return parts
 }

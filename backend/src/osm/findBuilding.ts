@@ -1,4 +1,4 @@
-import type { BuildingInfo } from '@atlas/shared'
+import type { BuildingInfo } from '@nokro/shared'
 import { PublicError } from '../errors.ts'
 import { boundsAround } from '../geo/frame.ts'
 import { pointInRing, signedArea } from '../geo/polygon.ts'

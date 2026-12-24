@@ -1,4 +1,4 @@
-import { elevationAt, lonLatToWorld, terrainTileArea } from '@atlas/shared'
+import { elevationAt, lonLatToWorld, terrainTileArea } from '@nokro/shared'
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 import { createGroundGeometry } from './groundGeometry.ts'

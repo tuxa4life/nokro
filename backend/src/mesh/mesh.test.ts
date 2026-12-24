@@ -1,7 +1,7 @@
-import type { CityModel } from '@atlas/shared'
+import type { CityModel } from '@nokro/shared'
 import { describe, expect, it } from 'vitest'
 import { EXPORTERS } from '../export/index.ts'
-import { chunkPositions, exportPositions } from '../export/positions.ts'
+import { chunkPositions, exportParts } from '../export/positions.ts'
 import type { Ring } from '../geo/polygon.ts'
 import { buildChunks, type SceneBuilding, type Solid } from './buildings.ts'
 
@@ -83,30 +83,47 @@ describe('buildChunks', () => {
 })
 
 describe('exports', () => {
-    const model = modelOf(building({ elevation: 7 }), building({ outer: box(50, 0, 10), elevation: 3 }))
-    const text = (format: 'gltf' | 'obj') => [...EXPORTERS[format].write(model, true)].join('')
+    const city = modelOf(building({ elevation: 7 }), building({ outer: box(50, 0, 10), elevation: 3 }))
+    // Stands in for the ground: any mesh will do.
+    const { chunks, verticalScale } = modelOf(building({ outer: box(0, 0, 60), base: 0, top: 2 }))
+    const model: CityModel = { ...city, terrain: { chunks, verticalScale } }
+    const text = (format: 'gltf' | 'obj', withTerrain = true) => [...EXPORTERS[format].write(model, withTerrain)].join('')
 
-    it('puts the lowest point at zero', () => {
-        const heights = exportPositions(model, true).flatMap((p) => [...p].filter((_, i) => i % 3 === 1))
-        expect(Math.min(...heights)).toBe(0)
-        expect(Math.max(...heights)).toBeCloseTo(9, 2)
+    it('puts the lowest point at zero, with the buildings raised only when there is terrain', () => {
+        const heights = (withTerrain: boolean) =>
+            exportParts(model, withTerrain).map(({ name, pieces }) => {
+                const ys = pieces.flatMap(({ positions }) => [...positions].filter((_, i) => i % 3 === 1))
+                return [name, Math.round(Math.min(...ys)), Math.round(Math.max(...ys))]
+            })
+        expect(heights(true)).toEqual([['city', 3, 12], ['terrain', 0, 2]])
+        expect(heights(false)).toEqual([['city', 0, 5]])
+    })
+
+    it('keeps the terrain apart as an object of its own', () => {
+        const names = (withTerrain: boolean) => JSON.parse(text('gltf', withTerrain)).nodes.map((n: { name: string }) => n.name)
+        expect(names(true)).toEqual(['city', 'terrain'])
+        expect(names(false)).toEqual(['city'])
+        expect(text('obj').match(/^o .*$/gm)).toEqual(['o city', 'o terrain'])
+        expect(text('obj', false).match(/^o .*$/gm)).toEqual(['o city'])
     })
 
     it('writes a valid glTF whose accessors fit their buffer', () => {
         const gltf = JSON.parse(text('gltf'))
         const buffer = Buffer.from(gltf.buffers[0].uri.split(',')[1], 'base64')
         expect(buffer.length).toBe(gltf.buffers[0].byteLength)
-        const { attributes, indices } = gltf.meshes[0].primitives[0]
-        const view = gltf.bufferViews[gltf.accessors[attributes.POSITION].bufferView]
-        expect(view.byteLength).toBe(gltf.accessors[attributes.POSITION].count * 12)
-        expect(gltf.accessors[attributes.POSITION].min[1]).toBe(0)
-        expect(gltf.accessors[indices].count).toBe(model.chunks[0].indices.length)
+        for (const [i, chunk] of [city.chunks[0], chunks[0]].entries()) {
+            const { attributes, indices } = gltf.meshes[i].primitives[0]
+            const view = gltf.bufferViews[gltf.accessors[attributes.POSITION].bufferView]
+            expect(view.byteLength).toBe(gltf.accessors[attributes.POSITION].count * 12)
+            expect(gltf.accessors[indices].count).toBe(chunk.indices.length)
+        }
+        expect(gltf.accessors[gltf.meshes[1].primitives[0].attributes.POSITION].min[1]).toBe(0)
     })
 
     it('writes a binary STL with unit normals', () => {
         const stl = Buffer.concat([...EXPORTERS.stl.write(model, true)] as Buffer[])
         const count = stl.readUInt32LE(80)
-        expect(count).toBe(triangles(model).length)
+        expect(count).toBe(triangles(city).length + chunks[0].indices.length / 3)
         expect(stl.length).toBe(84 + 50 * count)
         for (let i = 0; i < count; i++) {
             const normal = [0, 4, 8].map((k) => stl.readFloatLE(84 + i * 50 + k))

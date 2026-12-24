@@ -1,4 +1,4 @@
-import type { BuildingInfo } from '@atlas/shared'
+import type { BuildingInfo } from '@nokro/shared'
 import earcut from 'earcut'
 import { assembleRings, cleanRing, pointInRing, signedArea, type Point, type Ring } from '../geo/polygon.ts'
 

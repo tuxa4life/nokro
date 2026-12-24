@@ -4,6 +4,9 @@ const PATHS = {
     download: 'M12 4v11m0 0 4-4m-4 4-4-4M5 20h14',
     settings: 'M4 7h9m4 0h3M4 17h3m4 0h9M15 4.5v5M9 14.5v5',
     close: 'M6 6l12 12M18 6 6 18',
+    minimize: 'M6 18h12',
+    plus: 'M12 5v14M5 12h14',
+    minus: 'M5 12h14',
 }
 
 const Icon = ({ name }: { name: keyof typeof PATHS }) => (

@@ -1,4 +1,4 @@
-import { encodeModel, packHeights, type CityModel } from '@atlas/shared'
+import { encodeModel, packHeights, type CityModel } from '@nokro/shared'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { exportArea, fetchBuildings, fetchTerrain, readEvents, searchPlaces } from './client.ts'
 
@@ -44,7 +44,7 @@ describe('tiles', () => {
 
 describe('exportArea', () => {
     const run = (onProgress = vi.fn(), abort = signal) =>
-        exportArea({ key: 'area-1', format: 'stl', elevation: false, signal: abort, onProgress })
+        exportArea({ key: 'area-1', format: 'stl', terrain: false, signal: abort, onProgress })
 
     it('reports progress, then downloads the file', async () => {
         fetchMock
@@ -55,7 +55,7 @@ describe('exportArea', () => {
         expect(await file.text()).toBe('solid')
         expect(notices).toEqual(['n'])
         expect(onProgress).toHaveBeenCalledWith('Working')
-        expect(urls()).toEqual(['/api/models/area-1', '/api/models/area-1/export?format=stl&elevation=false'])
+        expect(urls()).toEqual(['/api/models/area-1', '/api/models/area-1/export?format=stl&terrain=false'])
     })
 
     it('passes on the reason the server gives', async () => {

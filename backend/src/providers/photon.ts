@@ -1,4 +1,4 @@
-import type { Place } from '@atlas/shared'
+import type { Place } from '@nokro/shared'
 import { config } from '../config.ts'
 import { PublicError } from '../errors.ts'
 

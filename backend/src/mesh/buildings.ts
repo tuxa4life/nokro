@@ -1,6 +1,6 @@
 import earcut from 'earcut'
-import { INT16_MAX, VERTEX_STRIDE, type CityModel, type MeshChunk } from '@atlas/shared'
-import { signedArea, type Ring } from '../geo/polygon.ts'
+import { INT16_MAX, VERTEX_STRIDE, type CityModel, type MeshChunk } from '@nokro/shared'
+import { signedArea, wound, type Ring } from '../geo/polygon.ts'
 
 /** Ring points are [x, z], all in scene units. */
 export interface Solid {
@@ -44,9 +44,6 @@ const partition = (buildings: SceneBuilding[]): SceneBuilding[][] => {
     const middle = sorted.length >> 1
     return [...partition(sorted.slice(0, middle)), ...partition(sorted.slice(middle))]
 }
-
-/** Returns the ring running clockwise (negative area in x/z) or the reverse. */
-const wound = (ring: Ring, clockwise: boolean): Ring => (signedArea(ring) < 0 === clockwise ? ring : ring.toReversed())
 
 const buildChunk = (buildings: SceneBuilding[], verticalScale: number): MeshChunk => {
     let [minX, minZ, maxX, maxZ] = [Infinity, Infinity, -Infinity, -Infinity]

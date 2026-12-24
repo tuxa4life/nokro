@@ -1,4 +1,4 @@
-import { terrainTileArea } from '@atlas/shared'
+import { terrainTileArea } from '@nokro/shared'
 import { PNG } from 'pngjs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DiskCache } from '../cache/diskCache.ts'

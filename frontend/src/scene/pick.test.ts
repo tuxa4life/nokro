@@ -1,4 +1,4 @@
-import { INT16_MAX, lonLatToWorld, type MeshChunk } from '@atlas/shared'
+import { INT16_MAX, lonLatToWorld, type MeshChunk } from '@nokro/shared'
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 import { buildingAt, locateBuilding, pickBuilding } from './pick.ts'

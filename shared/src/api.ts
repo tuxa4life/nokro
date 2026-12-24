@@ -44,6 +44,6 @@ export interface GeoBounds {
     east: number
 }
 
-/** Names the model of a hand-drawn area. Five decimals is about 1 m. */
-export const areaKey = ({ south, west, north, east }: GeoBounds): string =>
-    `area-${[south, west, north, east].map((v) => v.toFixed(5)).join(',')}`
+/** Names the model of a hand-drawn area: a box, or the circle inside it. Five decimals is about 1 m. */
+export const areaKey = ({ south, west, north, east }: GeoBounds, circle = false): string =>
+    `${circle ? 'circle' : 'area'}-${[south, west, north, east].map((v) => v.toFixed(5)).join(',')}`

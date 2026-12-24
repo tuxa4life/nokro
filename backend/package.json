@@ -1,5 +1,5 @@
 {
-  "name": "@atlas/backend",
+  "name": "@nokro/backend",
   "version": "0.2.0",
   "private": true,
   "type": "module",
@@ -13,7 +13,7 @@
     "typecheck": "tsc -p ."
   },
   "dependencies": {
-    "@atlas/shared": "*",
+    "@nokro/shared": "*",
     "@fastify/cors": "^11.4.3",
     "@mapbox/vector-tile": "^3.0.0",
     "earcut": "^3.3.0",

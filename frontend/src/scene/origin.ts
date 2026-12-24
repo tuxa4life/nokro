@@ -1,4 +1,4 @@
-import { metresPerWorldUnit, worldToLonLat } from '@atlas/shared'
+import { metresPerWorldUnit, worldToLonLat } from '@nokro/shared'
 
 /**
  * Where the scene's zero point lies on the globe. One scene unit is one metre,

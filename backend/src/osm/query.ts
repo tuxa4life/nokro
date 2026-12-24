@@ -1,4 +1,4 @@
-import type { GeoBounds } from '@atlas/shared'
+import type { GeoBounds } from '@nokro/shared'
 
 /**
  * All buildings touching an area: outlines, multipolygons, `building:part`

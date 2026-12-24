@@ -1,4 +1,4 @@
-import { INT16_MAX, metresPerWorldUnit, VERTEX_STRIDE, worldToLonLat, type MeshChunk } from '@atlas/shared'
+import { INT16_MAX, metresPerWorldUnit, VERTEX_STRIDE, worldToLonLat, type MeshChunk } from '@nokro/shared'
 import * as THREE from 'three'
 import type { Tile } from './tiles.ts'
 

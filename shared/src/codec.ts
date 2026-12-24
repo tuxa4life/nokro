@@ -1,4 +1,4 @@
-import type { CityModel, MeshChunk } from './model.ts'
+import type { ChunkedMesh, CityModel, MeshChunk } from './model.ts'
 
 // Binary layout (little-endian):
 //   u32 magic, u32 version, u32 header length, header JSON, then the arrays.
@@ -19,14 +19,15 @@ type ArrayName = keyof typeof ARRAY_TYPES
 const ARRAY_NAMES = Object.keys(ARRAY_TYPES) as ArrayName[]
 
 type ChunkHeader = Omit<MeshChunk, ArrayName> & { arrays: Record<ArrayName, [offset: number, length: number]> }
-type ModelHeader = Omit<CityModel, 'chunks'> & { chunks: ChunkHeader[] }
+type MeshHeader = Omit<ChunkedMesh, 'chunks'> & { chunks: ChunkHeader[] }
+type ModelHeader = Omit<CityModel, 'chunks' | 'terrain'> & MeshHeader & { terrain?: MeshHeader }
 
 const align = (n: number) => (n + 3) & ~3
 
 export const encodeModel = (model: CityModel): Uint8Array<ArrayBuffer> => {
     const placed: { offset: number; data: MeshChunk[ArrayName] }[] = []
     let bodyLength = 0
-    const chunks = model.chunks.map(({ center, halfSize, yRange, ...data }): ChunkHeader => {
+    const place = ({ center, halfSize, yRange, ...data }: MeshChunk): ChunkHeader => {
         const arrays = {} as ChunkHeader['arrays']
         for (const name of ARRAY_NAMES) {
             placed.push({ offset: bodyLength, data: data[name] })
@@ -34,8 +35,13 @@ export const encodeModel = (model: CityModel): Uint8Array<ArrayBuffer> => {
             bodyLength = align(bodyLength + data[name].byteLength)
         }
         return { center, halfSize, yRange, arrays }
-    })
-    const header: ModelHeader = { ...model, chunks }
+    }
+    const { terrain } = model
+    const header: ModelHeader = {
+        ...model,
+        chunks: model.chunks.map(place),
+        terrain: terrain && { ...terrain, chunks: terrain.chunks.map(place) },
+    }
 
     const headerBytes = new TextEncoder().encode(JSON.stringify(header))
     const bodyStart = align(PREFIX_BYTES + headerBytes.length)
@@ -63,11 +69,14 @@ export const decodeModel = (buffer: ArrayBuffer): CityModel => {
     const header = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, PREFIX_BYTES, headerLength))) as ModelHeader
     const bodyStart = align(PREFIX_BYTES + headerLength)
 
+    const locate = ({ arrays, ...chunk }: ChunkHeader): MeshChunk => {
+        const read = (name: ArrayName) => new ARRAY_TYPES[name](buffer, bodyStart + arrays[name][0], arrays[name][1])
+        return { ...chunk, ...Object.fromEntries(ARRAY_NAMES.map((name) => [name, read(name)])) } as MeshChunk
+    }
+    const { terrain, ...city } = header
     return {
-        ...header,
-        chunks: header.chunks.map(({ arrays, ...chunk }) => {
-            const read = (name: ArrayName) => new ARRAY_TYPES[name](buffer, bodyStart + arrays[name][0], arrays[name][1])
-            return { ...chunk, ...Object.fromEntries(ARRAY_NAMES.map((name) => [name, read(name)])) } as MeshChunk
-        }),
+        ...city,
+        chunks: city.chunks.map(locate),
+        ...(terrain && { terrain: { ...terrain, chunks: terrain.chunks.map(locate) } }),
     }
 }
