@@ -187,6 +187,8 @@ export const buildTerrain = (
             vertices,
             indices,
             buildingStarts: new Uint32Array(),
+            palette: [],
+            colors: new Uint8Array(),
         }
     })
     return { verticalScale, chunks }

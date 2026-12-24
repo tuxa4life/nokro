@@ -6,7 +6,16 @@ const STORAGE_KEY = 'nokro-settings'
 const TIP_KEY = 'nokro-speed-tip'
 export const RADIUS = { min: 500, max: 5000, step: 250 }
 
-const DEFAULTS: WorldSettings = { radius: RADIUS.max, flat: false, showMap: true, detail: 'windows', time: 'day' }
+const DEFAULTS: WorldSettings = {
+    radius: RADIUS.max,
+    flat: false,
+    showMap: true,
+    trees: true,
+    water: true,
+    realColors: true,
+    detail: 'windows',
+    time: 'day',
+}
 
 export const loadSettings = (): WorldSettings => {
     try {

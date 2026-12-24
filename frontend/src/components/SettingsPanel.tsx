@@ -48,8 +48,15 @@ const SettingsPanel = ({ settings, onChange, buildings }: SettingsPanelProps) =>
                 value={settings.detail}
                 onChange={(detail) => onChange({ ...settings, detail })}
             />
-            <small>Colours, windows and pitched roofs are imagined from each building's size.</small>
+            <small>Windows, pitched roofs and most colours are imagined from each building's size.</small>
         </div>
+        <Checkbox
+            label="Real building colours"
+            checked={settings.realColors}
+            onChange={(realColors) => onChange({ ...settings, realColors })}
+        />
+        <Checkbox label="Show trees" checked={settings.trees} onChange={(trees) => onChange({ ...settings, trees })} />
+        <Checkbox label="Shiny water" checked={settings.water} onChange={(water) => onChange({ ...settings, water })} />
         <Checkbox label="Show hills" checked={!settings.flat} onChange={(on) => onChange({ ...settings, flat: !on })} />
         <Checkbox label="Show map on the ground" checked={settings.showMap} onChange={(showMap) => onChange({ ...settings, showMap })} />
         <dl className="settings__keys">

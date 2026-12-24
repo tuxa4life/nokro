@@ -55,10 +55,12 @@ export const readBuildings = (data: Uint8Array, x: number, y: number): Footprint
     const footprints: Footprint[] = []
     for (let i = 0; i < (layer?.length ?? 0); i++) {
         const feature = layer.feature(i)
-        const { render_height: height, render_min_height: base = 0, hide_3d: hasParts } = feature.properties as {
+        const { render_height: height, render_min_height: base = 0, hide_3d: hasParts, colour: color } = feature.properties as {
             render_height?: number
             render_min_height?: number
             hide_3d?: boolean
+            /** Mapped as such, or typical of the material that was. */
+            colour?: string
         }
         const top = height === undefined || height === UNKNOWN_HEIGHT ? DEFAULT_HEIGHT : height
 
@@ -79,16 +81,44 @@ export const readBuildings = (data: Uint8Array, x: number, y: number): Footprint
                 top: Math.max(top, base + 1),
                 // Parts are not marked as such, only the outlines around them are.
                 isPart: !hasParts,
+                ...(color && { color }),
             })
         }
     }
     return footprints
 }
 
-export const fetchBuildings = async (x: number, y: number): Promise<Footprint[]> => {
+/** The vector data of a tile; null where there is none. */
+export const fetchTile = async (x: number, y: number): Promise<Uint8Array | null> => {
     const template = await tileTemplate()
     const url = template.replace('{z}', String(BUILDING_ZOOM)).replace('{x}', String(x)).replace('{y}', String(y))
     const response = await get(url)
-    if (response.status === 404) return []
-    return readBuildings(new Uint8Array(await response.arrayBuffer()), x, y)
+    return response.status === 404 ? null : new Uint8Array(await response.arrayBuffer())
+}
+
+const RECENT_TILES = 24
+const RECENT_MS = 60_000
+
+/** Remembers the last few tiles, about 0.5 MB each: visitors ask for the buildings and the trees of one at nearly the same time. */
+export const rememberTiles = (fetch = fetchTile): typeof fetchTile => {
+    const recent = new Map<string, { data: Promise<Uint8Array | null>; until: number }>()
+    return (x, y) => {
+        const key = `${x}/${y}`
+        const found = recent.get(key)
+        if (found && found.until > Date.now()) return found.data
+        const data = fetch(x, y)
+        recent.delete(key)
+        recent.set(key, { data, until: Date.now() + RECENT_MS })
+        data.catch(() => recent.delete(key))
+        for (const oldest of recent.keys()) {
+            if (recent.size <= RECENT_TILES) break
+            recent.delete(oldest)
+        }
+        return data
+    }
+}
+
+export const fetchBuildings = async (x: number, y: number, fetch = fetchTile): Promise<Footprint[]> => {
+    const data = await fetch(x, y)
+    return data ? readBuildings(data, x, y) : []
 }

@@ -21,6 +21,10 @@ export interface MeshChunk {
     indices: Uint16Array
     /** Where each building begins in `indices`; it ends where the next one begins. */
     buildingStarts: Uint32Array
+    /** Colours that buildings here have in OpenStreetMap, as written there: "beige" or "#bd8161". */
+    palette: string[]
+    /** One per vertex: 1 + its place in `palette`, or 0 where unknown. Empty when nothing here has a colour. */
+    colors: Uint8Array
 }
 
 export interface ChunkedMesh {

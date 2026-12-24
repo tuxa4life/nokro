@@ -6,6 +6,8 @@ export interface BuildingUniforms {
     uElevation: THREE.IUniform<number>
     /** 0 plain, 1 with colours, 2 with windows. Shared by all. */
     uDetail: THREE.IUniform<number>
+    /** 1 shows the real colours that are known, 0 only imagined ones. Shared by all. */
+    uRealColors: THREE.IUniform<number>
     /** How brightly windows are lit, from 0 to 1. Shared by all. */
     uGlow: THREE.IUniform<number>
     /** 0 to 1 as a block rises out of the ground. One per block. */
@@ -39,7 +41,9 @@ const VERTEX_HEAD = `
     attribute float aElevation;
     attribute vec4 aWall;
     attribute vec4 aLook;
+    attribute vec4 aPaint;
     uniform float uDetail;
+    uniform float uRealColors;
     uniform float uElevation;
     uniform float uGrown;
     uniform float uShadeScale;
@@ -77,6 +81,10 @@ const VERTEX_BODY = `
     float tone = 0.9 + 0.14 * aLook.w / 255.0;
     vWallColor = uWallColors[int(aLook.x + 0.5)] * tone;
     vRoofColor = uRoofColors[int(aLook.y + 0.5)] * tone;
+    if (uRealColors > 0.5 && aPaint.w > 0.25) {
+        vWallColor = pow(aPaint.rgb, vec3(2.2)) * tone;
+        if (aPaint.w > 0.75) vRoofColor = vWallColor;
+    }
 
     // The plain model keeps its roofs flat.
     if (isRidge && uDetail > 0.5) transformed.y += aWall.z;

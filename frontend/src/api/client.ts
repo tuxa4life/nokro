@@ -1,6 +1,8 @@
 import {
     decodeModel,
     MODEL_FORMAT_VERSION,
+    TREE_CELLS,
+    TREES_VERSION,
     unpackHeights,
     type BuildingInfo,
     type CityModel,
@@ -42,6 +44,14 @@ export const fetchBuildings = async (tile: Tile, signal: AbortSignal): Promise<C
     // The version keeps browsers from reading an old format out of their cache.
     const response = await request(`/buildings/${tilePath(tile)}?v=${MODEL_FORMAT_VERSION}`, signal)
     return decodeModel(await response.arrayBuffer())
+}
+
+/** The tree grid of a building tile (see shared/trees.ts). */
+export const fetchTrees = async (tile: Tile, signal: AbortSignal): Promise<Uint8Array> => {
+    const response = await request(`/trees/${tilePath(tile)}?v=${TREES_VERSION}`, signal)
+    const grid = new Uint8Array(await response.arrayBuffer())
+    if (grid.length !== TREE_CELLS ** 2) throw new Error('The server did not return a grid of trees.')
+    return grid
 }
 
 export const fetchBuildingInfo = async ({ lat, lon, reach }: BuildingPosition, signal: AbortSignal): Promise<BuildingInfo> => {

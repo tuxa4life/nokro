@@ -1,6 +1,7 @@
 import { INT16_MAX, type MeshChunk } from '@nokro/shared'
 import { describe, expect, it } from 'vitest'
-import { createFacades, firstCornersLast, guessStyle, RIDGE, ROOF_COLORS, STYLE_NAMES, STYLES, WALL_COLORS, warmthAt } from './facades.ts'
+import { createFacades, firstCornersLast, guessStyle, PAINTED, RIDGE, ROOF_COLORS, STYLE_NAMES, STYLES, WALL_COLORS, warmthAt } from './facades.ts'
+import { readPaint } from './paint.ts'
 
 // A box as the backend makes it: walls, then roof and floor. 200 m wide blocks, 100 m scale.
 const box = (first: number, x: number, z: number, size: number, top: number) => {
@@ -19,6 +20,8 @@ const chunk = {
     buildingStarts: Uint32Array.of(0, 36),
     center: [0, 0],
     halfSize: [0.05, 0.05],
+    palette: [],
+    colors: Uint8Array.of(),
 } as unknown as MeshChunk
 const create = () => createFacades(chunk, { x: 10230, y: 6100 }, 2000, 100)
 
@@ -66,6 +69,35 @@ describe('createFacades', () => {
         expect(STYLE_NAMES[lookOf(0)[2]]).toBe('house') // 10 m wide, 9 m high
         expect(['tower', 'office']).toContain(STYLE_NAMES[lookOf(8)[2]]) // 80 m high
         expect(create().looks).toEqual(looks)
+    })
+})
+
+describe('real colours', () => {
+    const paintsOf = (changes: Partial<MeshChunk>, x = 10230) => {
+        const { paints } = createFacades({ ...chunk, ...changes }, { x, y: 7 }, 2000, 100)
+        return Array.from({ length: paints.length / 4 }, (_, v) => [...paints.slice(v * 4, v * 4 + 4)])
+    }
+    const second = Uint8Array.from({ length: 16 }, (_, v) => (v < 8 ? 0 : 2))
+
+    it('paint only the walls of the buildings that have one', () => {
+        const paints = paintsOf({ palette: ['red', 'beige'], colors: second })
+        const beige = [...readPaint('beige')!, PAINTED.walls]
+        for (let v = 0; v < 8; v++) expect(paints[v]).toEqual([0, 0, 0, PAINTED.nothing])
+        for (let v = 8; v < 16; v++) expect(paints[v]).toEqual(beige)
+        expect(paintsOf({ palette: ['red', 'two-tone'], colors: second }).flat().every((byte) => byte === 0)).toBe(true)
+    })
+
+    it('reach up the gables', () => {
+        const first = Uint8Array.from(second, (_, v) => (v < 8 ? 1 : 0))
+        const red = [...readPaint('red')!, PAINTED.walls]
+        const added = Array.from({ length: 40 }, (_, x) => paintsOf({ palette: ['red'], colors: first }, x).slice(16)).flat()
+        expect(added.length).toBeGreaterThan(5)
+        for (const paint of added) expect(paint).toEqual(red)
+    })
+
+    it('cover the tops of buildings made of parts', () => {
+        const paints = paintsOf({ buildingStarts: Uint32Array.of(0), palette: ['red', 'beige'], colors: second })
+        expect(paints[15]).toEqual([...readPaint('beige')!, PAINTED.wallsAndRoof])
     })
 })
 

@@ -40,14 +40,14 @@ This runs the backend on port 3001 and the frontend on http://localhost:3000.
 | Click | about a building | | |
 | `/` | search | | |
 
-The settings have a slider for how far buildings are shown (0.5 to 5 km, the default), the time of day (day, sunset or night with lit windows), a choice of building detail (plain, colours, or colours and windows, the default), and can switch off the hills or the map on the ground.
+The settings have a slider for how far buildings are shown (0.5 to 5 km, the default), the time of day (day, sunset or night with lit windows), a choice of building detail (plain, colours, or colours and windows, the default), and can switch off real building colours, trees, shiny water, the hills or the map on the ground.
 
 ## Project structure
 
 ```
 backend/    API: fetches map data, builds the geometry, writes exports
   src/providers/   outside services (building tiles, Overpass, elevation, Photon)
-  src/tiles/       building tiles for the map
+  src/tiles/       buildings and trees of the map, tile by tile
   src/areas/       models of hand-drawn areas, for export
   src/osm/         OSM elements -> building footprints and details
   src/geo/         projection and polygons
@@ -55,7 +55,7 @@ backend/    API: fetches map data, builds the geometry, writes exports
   src/export/      glTF, STL, OBJ
   src/cache/       results on disk, shared and cancelled work
 frontend/   React UI (src/components) and the Three.js world (src/scene)
-shared/     types, projection, terrain grid and the binary model format used by both
+shared/     types, projection, terrain and tree grids, and the binary model format used by both
 ```
 
 | Command (from the root) | |
@@ -72,7 +72,11 @@ shared/     types, projection, terrain grid and the binary model format used by 
 
 **Buildings.** The backend turns vector tiles of about 2 km into meshes: outlines in detail use their parts instead, courtyards become holes, and each building stands on the lowest ground around it. A tile consists of 16 blocks that rise and sink one by one at the edge of your building distance. At most 200,000 buildings are shown, the nearest first, and none from higher than 7 km.
 
-**Facades** are made up in the browser: a building's height and floor area decide whether it looks like a house, apartments, an office, a tower or a hall, and its position picks the colours, so it looks the same on every visit. Neighbourhoods lean towards warm or cool colours. Small buildings with tiled roofs get a hipped or gabled one on top of their mapped height. A shader draws the windows. None of this costs downloads. Exports do not include them.
+**Facades** are made up in the browser: a building's height and floor area decide whether it looks like a house, apartments, an office, a tower or a hall, and its position picks the colours, so it looks the same on every visit. Neighbourhoods lean towards warm or cool colours. Where OpenStreetMap has a building's colour, or a material with a typical one, the walls get that instead, toned down a little. How often it does varies a lot: for most buildings in central Berlin, but for 1 in 100 in central Tbilisi. Colours of roofs are not in the tiles. Small buildings with tiled roofs get a hipped or gabled one on top of their mapped height. A shader draws the windows. Only the real colours are downloaded. Exports do not include them.
+
+**Trees** grow in the woods, parks, gardens and cemeteries of the same vector tiles, away from buildings, roads, water and pitches. OpenStreetMap says where the green is, but not where each tree is, so those places are made up. The backend sends a grid with one byte per cell of about 7 m, a few KB per tile, and the browser derives everything else from it. Conifers take over towards the poles and up the mountains. Trees thin out with distance, end after 2.5 km (1.2 km on phones) and are gone from 1 km up. Exports do not include them.
+
+**Water** reflects the sky and the sun. The map image paints rivers, lakes and the sea in one colour, which the ground's shader looks for, so this costs no download and reaches to the horizon. The waves stand still, as nothing is drawn while nothing changes. It only works with maps in the style of openstreetmap.org.
 
 **Heights** are true to scale. They come from the `height` tag, or else from the number of floors. A building with neither gets 1 floor.
 
@@ -89,6 +93,7 @@ shared/     types, projection, terrain grid and the binary model format used by 
 | `GET /api/places?q=delft` | matching places with their position |
 | `GET /api/terrain/:z/:x/:y` | heights of a map tile, zoom 2 to 14 |
 | `GET /api/buildings/14/:x/:y` | buildings of a map tile in the binary format of `shared/src/codec.ts` |
+| `GET /api/trees/14/:x/:y` | trees of a map tile as the grid of `shared/src/trees.ts` |
 | `GET /api/building?lat=..&lon=..&reach=..` | details of the building there, which extends `reach` metres from that point |
 | `GET /api/models/:area` | prepares an export; progress as one JSON object per line |
 | `GET /api/models/:area/export?format=gltf&terrain=true` | a `gltf`, `stl` or `obj` file |
@@ -104,7 +109,7 @@ An area is written as `area-41.68500,44.79500,41.70000,44.81500` (south, west, n
 
 `nokro.tuxa.ge` runs on Vercel ([`vercel.json`](vercel.json), with `VITE_API_URL` set there), which deploys every push to `main`. Its backend is a systemd service behind a Cloudflare Tunnel; `sh deploy/backend.sh user@server` updates it to `main`.
 
-The public map services are meant for light use. A busy site should use its own: `VITE_TILE_URL` (such as `https://tiles.example.com/{z}/{x}/{y}.png`) when building the frontend, and `BUILDING_TILES_URL` and `OVERPASS_URLS` on the backend.
+The public map services are meant for light use. A busy site should use its own: `VITE_TILE_URL` (such as `https://tiles.example.com/{z}/{x}/{y}.png`) when building the frontend (water only shines if it is `#aad3df` there, see `water.ts`), and `BUILDING_TILES_URL` and `OVERPASS_URLS` on the backend.
 
 ## Tech stack
 

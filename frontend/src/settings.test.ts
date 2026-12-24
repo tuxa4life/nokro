@@ -13,12 +13,31 @@ const store = (settings: object) => stored.set('nokro-settings', JSON.stringify(
 
 describe('settings', () => {
     it('show buildings as far as possible by default', () => {
-        expect(loadSettings()).toEqual({ radius: 5000, flat: false, showMap: true, detail: 'windows', time: 'day' })
+        expect(loadSettings()).toEqual({
+            radius: 5000,
+            flat: false,
+            showMap: true,
+            trees: true,
+            water: true,
+            realColors: true,
+            detail: 'windows',
+            time: 'day',
+        })
     })
 
     it('remember every choice', () => {
-        saveSettings({ radius: 1500, flat: false, showMap: false, detail: 'colours', time: 'night' })
-        expect(loadSettings()).toEqual({ radius: 1500, flat: false, showMap: false, detail: 'colours', time: 'night' })
+        const chosen = {
+            radius: 1500,
+            flat: true,
+            showMap: false,
+            trees: false,
+            water: false,
+            realColors: false,
+            detail: 'colours',
+            time: 'night',
+        } as const
+        saveSettings(chosen)
+        expect(loadSettings()).toEqual(chosen)
     })
 
     it('survive nonsense and blocked storage', () => {

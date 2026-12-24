@@ -11,15 +11,16 @@ import type { SceneBuilding } from './buildings.ts'
 export const groundLevel = ({ outline }: Building, terrain: TerrainGrid): number =>
     outline.outer.reduce((low, p) => Math.min(low, elevationAt(terrain, ...lonLatToWorld(...p))), Infinity)
 
-export const placeBuilding = ({ solids }: Building, frame: SceneFrame, ground: number): SceneBuilding => {
+export const placeBuilding = ({ outline, solids }: Building, frame: SceneFrame, ground: number): SceneBuilding => {
     const toScene = (ring: Ring): Ring => ring.map((p) => worldToScene(frame, ...lonLatToWorld(...p)))
     return {
         elevation: ground * frame.unitsPerMetre,
-        solids: solids.map(({ outer, holes, base, top }) => ({
+        solids: solids.map(({ outer, holes, base, top, color = outline.color }) => ({
             outer: toScene(outer),
             holes: holes.map(toScene),
             base: base * frame.unitsPerMetre,
             top: top * frame.unitsPerMetre,
+            ...(color && { color }),
         })),
     }
 }

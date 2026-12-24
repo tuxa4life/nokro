@@ -8,6 +8,7 @@ import { blendMoods, MOODS, type Mood, type Time } from './moods.ts'
 import { Origin } from './origin.ts'
 import { Sky } from './sky.ts'
 import { Terrain } from './Terrain.ts'
+import { Trees } from './Trees.ts'
 import { MAX_HEIGHT, MAX_LATITUDE, MIN_HEIGHT, type View } from './view.ts'
 
 /** The scene's zero point is moved to the camera once it is this far away. */
@@ -28,6 +29,12 @@ export interface WorldSettings {
     radius: number
     flat: boolean
     showMap: boolean
+    /** In woods and parks. */
+    trees: boolean
+    /** Lets water on the map reflect the sky. */
+    water: boolean
+    /** Gives buildings the colours they have in OpenStreetMap, where it has any. */
+    realColors: boolean
     /** How much of the buildings' facades is drawn. */
     detail: Detail
     time: Time
@@ -67,6 +74,7 @@ export class World {
     readonly #terrain: Terrain
     readonly #ground: Ground
     readonly #buildings: Buildings
+    readonly #trees: Trees
     readonly #controls: FlyControls
     readonly #resizeObserver: ResizeObserver
 
@@ -89,6 +97,7 @@ export class World {
         const wallsStartFirst = this.#useFirstCorners()
         this.#renderer.domElement.addEventListener('webglcontextrestored', this.#useFirstCorners)
         this.#buildings = new Buildings(this.#origin, wallsStartFirst, this.#invalidate)
+        this.#trees = new Trees(this.#origin, this.#terrain, this.#invalidate)
         this.#controls = new FlyControls(this.#camera, this.#renderer.domElement, {
             onChange: () => {
                 this.#moved = true
@@ -98,7 +107,7 @@ export class World {
             groundHit: this.#groundHit,
         })
 
-        this.#scene.add(this.#ground.group, this.#buildings.group, this.#sky.mesh, this.#sun, this.#ambient)
+        this.#scene.add(this.#ground.group, this.#buildings.group, this.#trees.group, this.#sky.mesh, this.#sun, this.#ambient)
         this.#mood = MOODS[settings.time]
         this.#showMood(this.#mood)
         this.#scene.fog = this.#fog
@@ -109,6 +118,8 @@ export class World {
         this.#resizeObserver.observe(container)
         this.#resize(container)
 
+        this.#buildings.setFlat(settings.flat)
+        this.#trees.setFlat(settings.flat)
         this.applySettings(settings)
         this.jumpTo(view)
 
@@ -145,6 +156,7 @@ export class World {
         this.#origin.moveTo(...lonLatToWorld(lon, lat))
         this.#ground.place()
         this.#buildings.place()
+        this.#trees.place()
         this.#buildings.clearHighlight()
         this.#events.onPick(null)
 
@@ -169,11 +181,15 @@ export class World {
         this.#settings = settings
         this.#ground.setMapVisible(settings.showMap)
         this.#ground.setFlat(settings.flat)
+        this.#ground.setShiny(settings.water)
         this.#buildings.setDetail(settings.detail)
+        this.#buildings.setRealColors(settings.realColors)
+        this.#trees.setEnabled(settings.trees)
         if (settings.detail !== detail) this.#events.onPick(null)
         if (settings.time !== time) this.#moodChange = { from: this.#mood, to: MOODS[settings.time], progress: 0 }
         if (flatChanged) {
             this.#buildings.setFlat(settings.flat)
+            this.#trees.setFlat(settings.flat)
             this.#events.onPick(null)
             // Stay as high above the ground as before.
             this.#camera.position.y = height + this.#groundAt(...this.#position())
@@ -197,6 +213,7 @@ export class World {
         this.#terrain.dispose()
         this.#ground.dispose()
         this.#buildings.dispose()
+        this.#trees.dispose()
         this.#sky.dispose()
         this.#renderer.dispose()
         this.#renderer.domElement.remove()
@@ -249,13 +266,11 @@ export class World {
         const distance = this.#setRange(height)
 
         const { heading } = this.#controls
-        this.#buildings.update({
-            wx,
-            wy,
-            direction: [Math.sin(heading), -Math.cos(heading)],
-            radius: height < MAX_BUILDING_HEIGHT ? this.#settings.radius : 0,
-        })
-        const growing = this.#buildings.animate(seconds)
+        const direction: [number, number] = [Math.sin(heading), -Math.cos(heading)]
+        const { radius } = this.#settings
+        this.#buildings.update({ wx, wy, direction, radius: height < MAX_BUILDING_HEIGHT ? radius : 0 })
+        this.#trees.update({ wx, wy, y: this.#camera.position.y, height, direction, radius })
+        const growing = [this.#buildings.animate(seconds), this.#trees.animate(seconds)].includes(true)
         const dawning = this.#changeMood(seconds)
         this.#ground.update({
             camera: this.#camera,
@@ -291,6 +306,7 @@ export class World {
         this.#sun.intensity = mood.sunIntensity
         this.#ambient.color.copy(mood.ambient)
         this.#ambient.intensity = mood.ambientIntensity
+        this.#ground.setMood(mood)
         this.#buildings.setGlow(mood.windows)
     }
 
@@ -325,6 +341,7 @@ export class World {
             position.setX(0).setZ(0)
             this.#ground.place()
             this.#buildings.place()
+            this.#trees.place()
         }
         return flying
     }

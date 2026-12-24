@@ -63,6 +63,7 @@ export class Buildings {
     readonly #tiles = new Map<string, BuildingTile>()
     readonly #elevation = { value: 1 }
     readonly #detail = { value: 0 }
+    readonly #realColors = { value: 1 }
     readonly #glow = { value: 0 }
     readonly #wallsStartFirst: boolean
     #highlight: { mesh: THREE.Mesh; tile: BuildingTile; block: Block } | null = null
@@ -112,6 +113,11 @@ export class Buildings {
         if (value === this.#detail.value) return
         this.#detail.value = value
         this.clearHighlight() // its roof may have changed
+    }
+
+    /** Whether to show colours from OpenStreetMap where it has any. */
+    setRealColors(real: boolean): void {
+        this.#realColors.value = real ? 1 : 0
     }
 
     /** Lights the windows, from 0 to 1. */
@@ -231,10 +237,17 @@ export class Buildings {
             geometry.setAttribute('aElevation', new THREE.InterleavedBufferAttribute(buffer, 1, 3, true))
             geometry.setAttribute('aWall', new THREE.BufferAttribute(drawn.walls, 4, true))
             geometry.setAttribute('aLook', new THREE.BufferAttribute(drawn.looks, 4))
+            geometry.setAttribute('aPaint', new THREE.BufferAttribute(drawn.paints, 4, true))
             geometry.setIndex(new THREE.BufferAttribute(this.#wallsStartFirst ? drawn.indices : firstCornersLast(drawn.indices), 1))
 
             const grown = { value: 0 }
-            const uniforms = { uElevation: this.#elevation, uDetail: this.#detail, uGlow: this.#glow, uGrown: grown }
+            const uniforms = {
+                uElevation: this.#elevation,
+                uDetail: this.#detail,
+                uRealColors: this.#realColors,
+                uGlow: this.#glow,
+                uGrown: grown,
+            }
             const mesh = new THREE.Mesh(geometry, createBuildingMaterial(uniforms, verticalScale))
             const block: Block = { chunk, drawn, mesh, grown, active: false, distance: Infinity }
             this.#place(tile, block, mesh)

@@ -28,6 +28,8 @@ export interface Footprint {
     top: number
     /** Detail of the larger building around it, if there is one. */
     isPart: boolean
+    /** Of its walls, as written in OpenStreetMap, if known. */
+    color?: string
 }
 
 export interface OsmFootprint extends Footprint {

@@ -1,11 +1,11 @@
 import { BUILDING_ZOOM, lonLatToWorld } from '@nokro/shared'
 import { PbfWriter } from 'pbf'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fetchBuildings, readBuildings } from './vectorTiles.ts'
+import { fetchBuildings, readBuildings, rememberTiles } from './vectorTiles.ts'
 
 type Outline = [x: number, y: number][]
 interface Feature {
-    properties: Record<string, number | boolean>
+    properties: Record<string, number | boolean | string>
     /** In tile units. Outlines run clockwise as seen on the map, courtyards the other way. */
     rings: Outline[]
 }
@@ -45,6 +45,7 @@ const tileOf = (...features: Feature[]): Uint8Array => {
         for (const value of values) {
             layer.writeMessage(4, (__, v) => {
                 if (typeof value === 'boolean') v.writeBooleanField(7, value)
+                else if (typeof value === 'string') v.writeStringField(1, value)
                 else v.writeVarintField(5, value)
             }, null)
         }
@@ -70,6 +71,18 @@ describe('readBuildings', () => {
         })
         expect(corners).toHaveLength(4)
         expect(corners).toEqual(expect.arrayContaining(square(3000, 0, 50)))
+    })
+
+    it('reads the colours that are known', () => {
+        const buildings = readBuildings(
+            tileOf(
+                { properties: { render_height: 8, colour: 'beige' }, rings: [square(0, 0, 60)] },
+                { properties: { render_height: 9 }, rings: [square(500, 0, 60)] },
+            ),
+            X,
+            Y,
+        )
+        expect(buildings.map(({ color }) => color)).toEqual(['beige', undefined])
     })
 
     it('gives buildings of unknown height one floor, like those counted to have one', () => {
@@ -138,5 +151,35 @@ describe('fetchBuildings', () => {
         serve(() => new Response('', { status: 503 }))
         await expect(fetchBuildings(1, 2)).rejects.toMatchObject({ statusCode: 502 })
         expect(tileRequests()).toHaveLength(3)
+    })
+})
+
+describe('rememberTiles', () => {
+    afterEach(() => void vi.useRealTimers())
+
+    it('asks once for a tile that is wanted twice in a short time', async () => {
+        vi.useFakeTimers({ toFake: ['Date'] })
+        const fetch = vi.fn(async () => new Uint8Array(1))
+        const remembered = rememberTiles(fetch)
+        await Promise.all([remembered(1, 2), remembered(1, 2)])
+        await remembered(2, 2)
+        expect(fetch).toHaveBeenCalledTimes(2)
+        vi.setSystemTime(Date.now() + 5 * 60 * 1000)
+        await remembered(1, 2)
+        expect(fetch).toHaveBeenCalledTimes(3)
+    })
+
+    it('forgets failures and old tiles', async () => {
+        const fetch = vi.fn(async (_x: number, _y: number): Promise<Uint8Array | null> => null)
+        const remembered = rememberTiles(fetch)
+        fetch.mockRejectedValueOnce(new Error('down'))
+        await expect(remembered(0, 0)).rejects.toThrow('down')
+        expect(await remembered(0, 0)).toBeNull()
+        for (let x = 1; x < 50; x++) await remembered(x, 0)
+        fetch.mockClear()
+        await remembered(49, 0)
+        expect(fetch).not.toHaveBeenCalled()
+        await remembered(0, 0)
+        expect(fetch).toHaveBeenCalledOnce()
     })
 })

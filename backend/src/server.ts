@@ -5,13 +5,22 @@ import { DiskCache } from './cache/diskCache.ts'
 import { config } from './config.ts'
 import { findBuilding } from './osm/findBuilding.ts'
 import { TerrainSource } from './providers/elevation.ts'
+import { fetchBuildings, rememberTiles } from './providers/vectorTiles.ts'
 import { BuildingTiles } from './tiles/buildingTiles.ts'
+import { TreeTiles } from './tiles/treeTiles.ts'
 
 const disk = new DiskCache(config.cacheDir, config.cacheBytes, config.cacheMs)
 const builds = new BuildCache(disk)
 const terrain = new TerrainSource(disk)
+const fetchTile = rememberTiles()
 const app = createApp(
-    { terrain, buildings: new BuildingTiles(builds, terrain), areas: new AreaModels(builds, terrain), findBuilding },
+    {
+        terrain,
+        buildings: new BuildingTiles(builds, terrain, (x, y) => fetchBuildings(x, y, fetchTile)),
+        trees: new TreeTiles(builds, fetchTile),
+        areas: new AreaModels(builds, terrain),
+        findBuilding,
+    },
     // Flying around makes hundreds of requests, so by default only problems are logged.
     { level: process.env.LOG_LEVEL ?? 'warn' },
 )

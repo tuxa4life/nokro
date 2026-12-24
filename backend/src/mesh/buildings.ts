@@ -8,6 +8,7 @@ export interface Solid {
     holes: Ring[]
     base: number
     top: number
+    color?: string
 }
 
 /** A building ready to extrude. */
@@ -20,6 +21,8 @@ export interface SceneBuilding {
 // draw calls, yet most of them can be skipped when zoomed in.
 const MAX_CHUNK_VERTICES = 32768
 const MAX_VERTICES = 65535
+/** Each vertex says in one byte which it has. */
+const MAX_COLORS = 255
 
 const solidVertices = ({ outer, holes }: Solid) => 2 * holes.reduce((n, hole) => n + hole.length, outer.length)
 const vertexCount = ({ solids }: SceneBuilding) => solids.reduce((n, solid) => n + solidVertices(solid), 0)
@@ -68,13 +71,24 @@ const buildChunk = (buildings: SceneBuilding[], verticalScale: number): MeshChun
     const quantise = (value: number, scale: number) => Math.round((value / scale) * INT16_MAX)
     let next = 0
 
-    const addSolid = ({ outer, holes, base, top }: Solid, elevation: number) => {
+    const isColored = buildings.some(({ solids }) => solids.some(({ color }) => color))
+    const colors = new Uint8Array(isColored ? vertices.length / VERTEX_STRIDE : 0)
+    const palette = new Map<string, number>()
+    const entryOf = (color: string): number => {
+        const known = palette.get(color)
+        if (known !== undefined || palette.size === MAX_COLORS) return known ?? 0
+        palette.set(color, palette.size + 1)
+        return palette.size
+    }
+
+    const addSolid = ({ outer, holes, base, top, color }: Solid, elevation: number) => {
         // Clockwise outlines and counter-clockwise courtyards make every wall
         // built below face away from the solid.
         const rings = [wound(outer, true), ...holes.map((hole) => wound(hole, false))]
         const points = rings.flat()
         const count = points.length
         const first = next
+        if (color) colors.fill(entryOf(color), first, first + 2 * count)
 
         // Vertices: the ground ring(s), then the same points at roof height.
         // Faces share them; the renderer shades per face, so no normals needed.
@@ -126,6 +140,8 @@ const buildChunk = (buildings: SceneBuilding[], verticalScale: number): MeshChun
         vertices,
         indices: Uint16Array.from(indices),
         buildingStarts,
+        palette: [...palette.keys()],
+        colors,
     }
 }
 

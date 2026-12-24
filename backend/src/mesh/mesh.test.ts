@@ -43,6 +43,21 @@ describe('buildChunks', () => {
         expect(volume(modelOf(input))).toBeCloseTo(expected, 1)
     })
 
+    it('says which colour each vertex has, if any do', () => {
+        const tower: SceneBuilding = { elevation: 0, solids: [solid({ color: 'beige' }), solid({ base: 5, top: 9, color: '#bd8161' })] }
+        const [chunk] = modelOf(building(), tower, building({ color: 'beige' })).chunks
+        expect(chunk.palette).toEqual(['beige', '#bd8161'])
+        expect([...chunk.colors]).toEqual([0, 1, 2, 1].flatMap((color) => Array(8).fill(color)))
+        const [plain] = modelOf(building()).chunks
+        expect([plain.palette, plain.colors.length]).toEqual([[], 0])
+    })
+
+    it('leaves out the colours that no longer fit in a byte', () => {
+        const [{ palette, colors }] = modelOf(...Array.from({ length: 300 }, (_, i) => building({ color: `#${1000 + i}00` }))).chunks
+        expect(palette).toHaveLength(255)
+        expect([colors[0], colors[254 * 8], colors[255 * 8], colors[299 * 8]]).toEqual([1, 255, 0, 0])
+    })
+
     it('raises a building by its elevation only when asked to', () => {
         const heights = (elevated: boolean) =>
             triangles(modelOf(building({ elevation: 7 })), elevated).flat().map(([, y]) => y)

@@ -7,13 +7,14 @@ import type { ChunkedMesh, CityModel, MeshChunk } from './model.ts'
 // views on the download and copies nothing.
 
 const MAGIC = 0x4d443341 // "A3DM"
-export const MODEL_FORMAT_VERSION = 4
+export const MODEL_FORMAT_VERSION = 5
 const PREFIX_BYTES = 12
 
 const ARRAY_TYPES = {
     vertices: Int16Array,
     indices: Uint16Array,
     buildingStarts: Uint32Array,
+    colors: Uint8Array,
 }
 type ArrayName = keyof typeof ARRAY_TYPES
 const ARRAY_NAMES = Object.keys(ARRAY_TYPES) as ArrayName[]
@@ -27,14 +28,14 @@ const align = (n: number) => (n + 3) & ~3
 export const encodeModel = (model: CityModel): Uint8Array<ArrayBuffer> => {
     const placed: { offset: number; data: MeshChunk[ArrayName] }[] = []
     let bodyLength = 0
-    const place = ({ center, halfSize, yRange, ...data }: MeshChunk): ChunkHeader => {
+    const place = ({ center, halfSize, yRange, palette, ...data }: MeshChunk): ChunkHeader => {
         const arrays = {} as ChunkHeader['arrays']
         for (const name of ARRAY_NAMES) {
             placed.push({ offset: bodyLength, data: data[name] })
             arrays[name] = [bodyLength, data[name].length]
             bodyLength = align(bodyLength + data[name].byteLength)
         }
-        return { center, halfSize, yRange, arrays }
+        return { center, halfSize, yRange, palette, arrays }
     }
     const { terrain } = model
     const header: ModelHeader = {

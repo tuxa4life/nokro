@@ -1,4 +1,5 @@
 import { INT16_MAX, VERTEX_STRIDE, type MeshChunk } from '@nokro/shared'
+import { readPaint } from './paint.ts'
 import { pitchedRoof, type Point } from './roofs.ts'
 
 /** How buildings are drawn: today's pale model, with colours, or with windows too. */
@@ -107,7 +108,12 @@ export interface Facades extends Pick<MeshChunk, 'vertices' | 'indices' | 'build
     walls: Int16Array
     /** Four bytes per vertex: wall colour, roof colour, style and brightness. */
     looks: Uint8Array
+    /** Four bytes per vertex: the wall's real colour, if known, and what to use it for (see `PAINTED`). */
+    paints: Uint8Array
 }
+
+/** What a building's real colour is used for. The map tiles do not tell the colour of roofs. */
+export const PAINTED = { nothing: 0, walls: 128, wallsAndRoof: 255 }
 
 /**
  * Gives every building a look, and small ones a pitched roof. Relies on how the
@@ -116,7 +122,7 @@ export interface Facades extends Pick<MeshChunk, 'vertices' | 'indices' | 'build
  * at the top. A solid's vertices are its outline on the ground, then at the top.
  */
 export const createFacades = (
-    { vertices: downloaded, indices, buildingStarts, center, halfSize }: MeshChunk,
+    { vertices: downloaded, indices, buildingStarts, center, halfSize, palette, colors }: MeshChunk,
     tile: { x: number; y: number },
     tileMetres: number,
     verticalScale: number,
@@ -128,6 +134,8 @@ export const createFacades = (
     vertices.set(downloaded)
     const walls = new Int16Array(capacity * 4)
     const looks = new Uint8Array(capacity * 4)
+    const paints = new Uint8Array(capacity * 4)
+    const colorPaints = palette.map(readPaint)
     for (let v = 0; v < count; v++) {
         walls[v * 4] = vertices[v * VERTEX_STRIDE]
         walls[v * 4 + 1] = vertices[v * VERTEX_STRIDE + 2]
@@ -176,6 +184,11 @@ export const createFacades = (
         const [wallColor, roofColor] = [pick(style.walls, nearby()), pick(style.roofs, nearby())]
         const look = [wallColor, roofColor, STYLE_NAMES.indexOf(name), Math.floor(random() * 256)]
         const chance = Math.floor(random() * INT16_MAX)
+        const first = indices[start]
+        const corners = indices[start + 2] - indices[start + 1]
+        // Towers and domes are mapped in parts, whose tops look odd in another colour.
+        const hasParts = indices[end - 1] >= first + 2 * corners
+        const painted = hasParts ? PAINTED.wallsAndRoof : PAINTED.walls
         // Written out one by one, as this runs for every corner while the visitor is flying.
         for (let i = start; i < end; i++) {
             const at = indices[i] * 4
@@ -184,10 +197,14 @@ export const createFacades = (
             looks[at + 2] = look[2]
             looks[at + 3] = look[3]
             walls[at + 3] = chance
+            const paint = colors.length > 0 ? colorPaints[colors[indices[i]] - 1] : null
+            if (!paint) continue
+            paints[at] = paint[0]
+            paints[at + 1] = paint[1]
+            paints[at + 2] = paint[2]
+            paints[at + 3] = painted
         }
 
-        const first = indices[start]
-        const corners = indices[start + 2] - indices[start + 1]
         // Walls, roof and floor of one solid without courtyards. Others stay flat.
         const isSimple = end - start === 12 * corners - 12
         const isTiled = (name === 'house' || name === 'townhouse') && roofColor < TILED_ROOFS
@@ -222,6 +239,7 @@ export const createFacades = (
             walls[at + 3] = chance
             looks.set(look, at)
             looks[at + 2] += RIDGE
+            paints.copyWithin(at, eaves * 4, eaves * 4 + 4)
             return vertex
         }
         const ridge = roof.ridge.map((point) => addRidge(point))
@@ -237,6 +255,7 @@ export const createFacades = (
         buildingStarts: starts,
         walls: walls.slice(0, count * 4),
         looks: looks.slice(0, count * 4),
+        paints: paints.slice(0, count * 4),
     }
 }
 

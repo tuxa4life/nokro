@@ -14,6 +14,8 @@ const model: CityModel = {
             vertices: Int16Array.of(1, -2, 3, 32767),
             indices: Uint16Array.of(0, 1, 65535),
             buildingStarts: Uint32Array.of(0),
+            palette: ['beige', '#bd8161'],
+            colors: Uint8Array.of(2),
         },
         {
             center: [5, 6],
@@ -22,6 +24,8 @@ const model: CityModel = {
             vertices: Int16Array.of(-32767, 0, 1, 2),
             indices: Uint16Array.of(2),
             buildingStarts: Uint32Array.of(0, 70_000, 80_000),
+            palette: [],
+            colors: Uint8Array.of(),
         },
     ],
 }

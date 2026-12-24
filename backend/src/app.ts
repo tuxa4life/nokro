@@ -16,6 +16,7 @@ import {
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyServerOptions } from 'fastify'
 import { parseAreaKey } from './areas/areaKey.ts'
 import type { AreaModels } from './areas/areaModels.ts'
+import type { BuildContext } from './cache/buildCache.ts'
 import { config } from './config.ts'
 import { PublicError, publicMessage } from './errors.ts'
 import { EXPORTERS } from './export/index.ts'
@@ -23,6 +24,7 @@ import type { findBuilding } from './osm/findBuilding.ts'
 import type { TerrainSource } from './providers/elevation.ts'
 import { searchPlaces } from './providers/photon.ts'
 import type { BuildingTiles } from './tiles/buildingTiles.ts'
+import type { TreeTiles } from './tiles/treeTiles.ts'
 
 const decompress = promisify(gunzip)
 
@@ -31,7 +33,7 @@ const decompress = promisify(gunzip)
 const HEARTBEAT_MS = 15_000
 
 const TERRAIN_CACHE = 'public, max-age=2592000' // 30 days
-const BUILDINGS_CACHE = 'public, max-age=86400' // 1 day
+const MAP_CACHE = 'public, max-age=86400' // 1 day
 
 const TILE_PARAMS = {
     type: 'object',
@@ -61,12 +63,13 @@ const checkTile = ({ z, x, y }: TileParams, minZoom: number, maxZoom: number): v
 export interface Services {
     terrain: Pick<TerrainSource, 'load'>
     buildings: Pick<BuildingTiles, 'mesh'>
+    trees: Pick<TreeTiles, 'grid'>
     areas: Pick<AreaModels, 'get'>
     findBuilding: typeof findBuilding
 }
 
 export const createApp = (
-    { terrain, buildings, areas, findBuilding }: Services,
+    { terrain, buildings, trees, areas, findBuilding }: Services,
     logger: FastifyServerOptions['logger'] = false,
 ): FastifyInstance => {
     const app = Fastify({ logger })
@@ -108,17 +111,23 @@ export const createApp = (
             .send(Buffer.from(packHeights(metres).buffer))
     })
 
-    app.get<{ Params: TileParams }>('/api/buildings/:z/:x/:y', { schema: { params: TILE_PARAMS } }, async (request, reply) => {
-        const { x, y } = request.params
-        checkTile(request.params, BUILDING_ZOOM, BUILDING_ZOOM)
-        const mesh = await buildings.mesh(x, y, { signal: clientSignal(reply), onProgress: ignoreProgress })
-        reply
-            .header('Content-Type', 'application/octet-stream')
-            .header('Cache-Control', BUILDINGS_CACHE)
-            .header('Vary', 'Accept-Encoding')
-        if (request.headers['accept-encoding']?.includes('gzip')) return reply.header('Content-Encoding', 'gzip').send(mesh)
-        return reply.send(await decompress(mesh))
-    })
+    const mapTiles: Record<string, (x: number, y: number, context: BuildContext) => Promise<Buffer>> = {
+        buildings: (...tile) => buildings.mesh(...tile),
+        trees: (...tile) => trees.grid(...tile),
+    }
+    for (const [name, load] of Object.entries(mapTiles)) {
+        app.get<{ Params: TileParams }>(`/api/${name}/:z/:x/:y`, { schema: { params: TILE_PARAMS } }, async (request, reply) => {
+            const { x, y } = request.params
+            checkTile(request.params, BUILDING_ZOOM, BUILDING_ZOOM)
+            const zipped = await load(x, y, { signal: clientSignal(reply), onProgress: ignoreProgress })
+            reply
+                .header('Content-Type', 'application/octet-stream')
+                .header('Cache-Control', MAP_CACHE)
+                .header('Vary', 'Accept-Encoding')
+            if (request.headers['accept-encoding']?.includes('gzip')) return reply.header('Content-Encoding', 'gzip').send(zipped)
+            return reply.send(await decompress(zipped))
+        })
+    }
 
     // The building at a position. `reach` is how far it extends from there, in metres.
     app.get<{ Querystring: { lat: number; lon: number; reach: number } }>(
@@ -140,7 +149,7 @@ export const createApp = (
             const { lat, lon, reach } = request.query
             const info = await findBuilding(lat, lon, reach, clientSignal(reply))
             if (!info) throw new PublicError(404, 'OpenStreetMap has no details about this building.')
-            return reply.header('Cache-Control', BUILDINGS_CACHE).send(info)
+            return reply.header('Cache-Control', MAP_CACHE).send(info)
         },
     )
 

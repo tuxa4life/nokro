@@ -1,9 +1,11 @@
 import * as THREE from 'three'
 import { createGroundGeometry } from './groundGeometry.ts'
 import { Loader } from './Loader.ts'
+import type { Mood } from './moods.ts'
 import type { Origin } from './origin.ts'
 import { Terrain } from './Terrain.ts'
 import { distanceToTile, selectTiles, tileKey, tilesAround, tileUrl, type Tile } from './tiles.ts'
+import { Water } from './water.ts'
 
 const TILE_TIMEOUT_MS = 15_000
 const CONCURRENT_IMAGES = 6
@@ -40,6 +42,7 @@ export class Ground {
     readonly #terrain: Terrain
     readonly #anisotropy: number
     readonly #blank: THREE.DataTexture
+    readonly #water: Water
     readonly #images: Loader<THREE.Texture | null>
     /** `null` where the map has no image. Least recently used first. */
     readonly #textures = new Map<string, THREE.Texture | null>()
@@ -57,6 +60,7 @@ export class Ground {
         this.#anisotropy = Math.min(8, anisotropy)
         this.#blank = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1)
         this.#blank.needsUpdate = true
+        this.#water = new Water(this.#anisotropy)
         this.#images = new Loader({
             concurrency: CONCURRENT_IMAGES,
             load: (key, signal) => this.#loadImage(key, signal),
@@ -78,6 +82,15 @@ export class Ground {
         for (const [key, { mesh }] of this.#tiles) this.#paint(mesh.material, key)
     }
 
+    /** Whether water shines, where the map shows any. */
+    setShiny(shiny: boolean): void {
+        this.#water.setEnabled(shiny)
+    }
+
+    setMood(mood: Mood): void {
+        this.#water.setMood(mood)
+    }
+
     setFlat(flat: boolean): void {
         this.#flat = flat
         this.place()
@@ -85,6 +98,7 @@ export class Ground {
 
     /** Puts every tile where it belongs after the scene's origin moved. */
     place(): void {
+        this.#water.place(this.#origin)
         for (const { tile, mesh } of this.#tiles.values()) this.#place(tile, mesh)
     }
 
@@ -126,6 +140,7 @@ export class Ground {
         for (const key of [...this.#tiles.keys()]) this.#drop(key)
         for (const texture of this.#textures.values()) texture?.dispose()
         this.#blank.dispose()
+        this.#water.dispose()
     }
 
     async #loadImage(key: string, signal: AbortSignal): Promise<THREE.Texture | null> {
@@ -156,7 +171,7 @@ export class Ground {
 
         const size = this.#origin.metresPerWorld / 2 ** tile.z
         const geometry = createGroundGeometry(tile, terrain, size / 24)
-        const mesh = new THREE.Mesh(geometry, new THREE.MeshLambertMaterial())
+        const mesh = new THREE.Mesh(geometry, this.#water.createMaterial())
         mesh.frustumCulled = false // already decided by #inView
         mesh.visible = false
         this.#paint(mesh.material, key)

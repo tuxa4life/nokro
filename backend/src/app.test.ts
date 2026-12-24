@@ -15,6 +15,7 @@ const AREA = 'area-41.68500,44.79500,41.70000,44.81500'
 const services = {
     terrain: { load: vi.fn<Services['terrain']['load']>() },
     buildings: { mesh: vi.fn<Services['buildings']['mesh']>() },
+    trees: { grid: vi.fn<Services['trees']['grid']>() },
     areas: { get: vi.fn<Services['areas']['get']>() },
     findBuilding: vi.fn<Services['findBuilding']>(),
 }
@@ -27,6 +28,7 @@ beforeEach(() => {
         metres: new Float32Array(area.columns * area.rows).fill(437),
     }))
     services.buildings.mesh.mockResolvedValue(gzipSync('mesh'))
+    services.trees.grid.mockResolvedValue(gzipSync('grid'))
     services.findBuilding.mockResolvedValue(info)
     services.areas.get.mockResolvedValue(model)
 })
@@ -60,6 +62,15 @@ describe('GET /api/buildings', () => {
         const response = await app().inject(url)
         expect(response.statusCode).toBe(500)
         expect(response.body).not.toContain('secret')
+    })
+})
+
+describe('GET /api/trees', () => {
+    it('serves the trees of a tile', async () => {
+        const response = await app().inject('/api/trees/14/10230/6100')
+        expect(response.body).toBe('grid')
+        expect(response.headers['cache-control']).toContain('max-age')
+        expect(services.trees.grid).toHaveBeenCalledWith(10230, 6100, expect.anything())
     })
 })
 
@@ -118,6 +129,7 @@ describe('validation', () => {
         ['/api/terrain/15/1/1', 404], // more detailed than there is
         ['/api/terrain/3/8/0', 404], // off the map
         ['/api/buildings/13/1/1', 404],
+        ['/api/trees/15/1/1', 404],
         ['/api/building?lat=41&lon=44', 400],
         ['/api/building?lat=41&lon=44&reach=100000', 400], // a whole city
         ['/api/models/bogus', 404],
