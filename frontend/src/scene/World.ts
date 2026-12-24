@@ -7,6 +7,7 @@ import { Ground } from './Ground.ts'
 import { blendMoods, MOODS, type Mood, type Time } from './moods.ts'
 import { Origin } from './origin.ts'
 import { Sky } from './sky.ts'
+import { SKYLINE_METRES, SkylineLayer } from './SkylineLayer.ts'
 import { Terrain } from './Terrain.ts'
 import { Trees } from './Trees.ts'
 import { MAX_HEIGHT, MAX_LATITUDE, MIN_HEIGHT, type View } from './view.ts'
@@ -17,6 +18,9 @@ const RECENTRE_METRES = 3000
 const MAX_BUILDING_HEIGHT = 7000
 /** Flying low follows the hills; above this the height above sea level stays the same. */
 const FOLLOW_HILLS_BELOW = 1500
+/** How far the ground reaches from low down. Haze hides its end, and must leave the skyline visible. */
+const HAZY_METRES = 20_000
+const CLEAR_METRES = 30_000
 const MAX_FRAME_SECONDS = 0.1
 /** How long it takes the light to change to another time of day. */
 const MOOD_SECONDS = 1.2
@@ -35,6 +39,8 @@ export interface WorldSettings {
     water: boolean
     /** Gives buildings the colours they have in OpenStreetMap, where it has any. */
     realColors: boolean
+    /** Shows tall buildings much further than the others. */
+    skyline: boolean
     /** How much of the buildings' facades is drawn. */
     detail: Detail
     time: Time
@@ -75,6 +81,7 @@ export class World {
     readonly #ground: Ground
     readonly #buildings: Buildings
     readonly #trees: Trees
+    readonly #skyline: SkylineLayer
     readonly #controls: FlyControls
     readonly #resizeObserver: ResizeObserver
 
@@ -98,6 +105,7 @@ export class World {
         this.#renderer.domElement.addEventListener('webglcontextrestored', this.#useFirstCorners)
         this.#buildings = new Buildings(this.#origin, wallsStartFirst, this.#invalidate)
         this.#trees = new Trees(this.#origin, this.#terrain, this.#invalidate)
+        this.#skyline = new SkylineLayer(this.#origin, this.#invalidate)
         this.#controls = new FlyControls(this.#camera, this.#renderer.domElement, {
             onChange: () => {
                 this.#moved = true
@@ -107,7 +115,8 @@ export class World {
             groundHit: this.#groundHit,
         })
 
-        this.#scene.add(this.#ground.group, this.#buildings.group, this.#trees.group, this.#sky.mesh, this.#sun, this.#ambient)
+        const layers = [this.#ground, this.#buildings, this.#trees, this.#skyline]
+        this.#scene.add(...layers.map(({ group }) => group), this.#sky.mesh, this.#sun, this.#ambient)
         this.#mood = MOODS[settings.time]
         this.#showMood(this.#mood)
         this.#scene.fog = this.#fog
@@ -120,6 +129,7 @@ export class World {
 
         this.#buildings.setFlat(settings.flat)
         this.#trees.setFlat(settings.flat)
+        this.#skyline.setFlat(settings.flat)
         this.applySettings(settings)
         this.jumpTo(view)
 
@@ -157,6 +167,7 @@ export class World {
         this.#ground.place()
         this.#buildings.place()
         this.#trees.place()
+        this.#skyline.place()
         this.#buildings.clearHighlight()
         this.#events.onPick(null)
 
@@ -184,12 +195,14 @@ export class World {
         this.#ground.setShiny(settings.water)
         this.#buildings.setDetail(settings.detail)
         this.#buildings.setRealColors(settings.realColors)
+        this.#skyline.setLook(settings.detail, settings.realColors)
         this.#trees.setEnabled(settings.trees)
         if (settings.detail !== detail) this.#events.onPick(null)
         if (settings.time !== time) this.#moodChange = { from: this.#mood, to: MOODS[settings.time], progress: 0 }
         if (flatChanged) {
             this.#buildings.setFlat(settings.flat)
             this.#trees.setFlat(settings.flat)
+            this.#skyline.setFlat(settings.flat)
             this.#events.onPick(null)
             // Stay as high above the ground as before.
             this.#camera.position.y = height + this.#groundAt(...this.#position())
@@ -214,6 +227,7 @@ export class World {
         this.#ground.dispose()
         this.#buildings.dispose()
         this.#trees.dispose()
+        this.#skyline.dispose()
         this.#sky.dispose()
         this.#renderer.dispose()
         this.#renderer.domElement.remove()
@@ -267,10 +281,20 @@ export class World {
 
         const { heading } = this.#controls
         const direction: [number, number] = [Math.sin(heading), -Math.cos(heading)]
-        const { radius } = this.#settings
-        this.#buildings.update({ wx, wy, direction, radius: height < MAX_BUILDING_HEIGHT ? radius : 0 })
+        const { radius, skyline } = this.#settings
+        const canSeeBuildings = height < MAX_BUILDING_HEIGHT
+        this.#buildings.update({ wx, wy, direction, radius: canSeeBuildings ? radius : 0 })
         this.#trees.update({ wx, wy, y: this.#camera.position.y, height, direction, radius })
-        const growing = [this.#buildings.animate(seconds), this.#trees.animate(seconds)].includes(true)
+        const growing = [this.#buildings.animate(seconds), this.#trees.animate(seconds)]
+        this.#skyline.update({
+            wx,
+            wy,
+            direction,
+            radius: canSeeBuildings && skyline ? SKYLINE_METRES : 0,
+            findReplaced: () => this.#buildings.complete,
+            mayLoad: !this.#buildings.busy,
+        })
+        growing.push(this.#skyline.animate(seconds))
         const dawning = this.#changeMood(seconds)
         this.#ground.update({
             camera: this.#camera,
@@ -283,7 +307,7 @@ export class World {
         this.#renderer.render(this.#scene, this.#camera)
 
         this.#report()
-        if (moving || growing || dawning) this.#invalidate()
+        if (moving || growing.includes(true) || dawning) this.#invalidate()
         else this.#lastFrame = 0
     }
 
@@ -308,6 +332,7 @@ export class World {
         this.#ambient.intensity = mood.ambientIntensity
         this.#ground.setMood(mood)
         this.#buildings.setGlow(mood.windows)
+        this.#skyline.setGlow(mood.windows)
     }
 
     /** Flies, lands and keeps the camera above ground. Returns whether it is still moving. */
@@ -342,13 +367,14 @@ export class World {
             this.#ground.place()
             this.#buildings.place()
             this.#trees.place()
+            this.#skyline.place()
         }
         return flying
     }
 
     /** Sees further from higher up. Returns how far, in metres. */
     #setRange(height: number): number {
-        const distance = Math.min(500_000, 20_000 + height * 14)
+        const distance = Math.min(500_000, (this.#settings.skyline ? CLEAR_METRES : HAZY_METRES) + height * 14)
         this.#fog.near = distance * 0.25
         this.#fog.far = distance * 0.95
         this.#camera.far = distance * 1.3

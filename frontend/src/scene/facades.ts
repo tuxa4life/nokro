@@ -1,4 +1,4 @@
-import { INT16_MAX, VERTEX_STRIDE, type MeshChunk } from '@nokro/shared'
+import { CORNER_STEPS, INT16_MAX, VERTEX_STRIDE, type MeshChunk } from '@nokro/shared'
 import { readPaint } from './paint.ts'
 import { pitchedRoof, type Point } from './roofs.ts'
 
@@ -92,6 +92,35 @@ export const warmthAt = (x: number, y: number): number => {
     return Math.min(1, Math.max(0, (top * (1 - v) + bottom * v - 0.5) * 1.5 + 0.58))
 }
 
+/** What a building looks like, as far as nobody mapped it. */
+export interface ImaginedLook {
+    style: StyleName
+    /** Places in `WALL_COLORS` and `ROOF_COLORS`. */
+    wall: number
+    roof: number
+    /** From 0 to 255: how bright it is. */
+    tone: number
+    /** From 0 to 1, for smaller differences. */
+    chance: number
+    /** For whatever else depends on luck. */
+    random: () => number
+}
+
+/**
+ * Always the same for a building, whether seen up close or as a box in the
+ * skyline. That is why it depends on whole numbers: the corner of its tallest
+ * part, exactly as in the vector tiles, and its height in metres. Positions are
+ * in building tiles.
+ */
+export const imagineLook = (x: number, y: number, height: number, area: number): ImaginedLook => {
+    const random = randomFrom(hash(Math.round(x * CORNER_STEPS), Math.round(y * CORNER_STEPS)))
+    const warmth = warmthAt(x, y)
+    const nearby = () => warmth + (random() - 0.5) * 0.75
+    const style = guessStyle(Math.round(height), area, random())
+    const [wall, roof] = [pick(STYLES[style].walls, nearby()), pick(STYLES[style].roofs, nearby())]
+    return { style, wall, roof, tone: Math.floor(random() * 256), chance: random(), random }
+}
+
 const MAX_ROOF_AREA = 600
 export const MAX_RISE_METRES = 4.5
 /** Marks the style of vertices on a ridge. */
@@ -151,10 +180,15 @@ export const createFacades = (
         if (start === end) continue
 
         let top = 0
+        /** The first corner of its tallest part. */
+        let peak = indices[start]
         let doubleArea = 0
         for (let i = start; i < end; i += 3) {
             const [a, b, c] = [indices[i] * VERTEX_STRIDE, indices[i + 1] * VERTEX_STRIDE, indices[i + 2] * VERTEX_STRIDE]
-            top = Math.max(top, vertices[c + 1])
+            if (vertices[c + 1] > top) {
+                top = vertices[c + 1]
+                peak = indices[i]
+            }
             if (vertices[a + 1] < vertices[c + 1]) {
                 const wall = indices[i] * 4
                 walls[wall] = vertices[b]
@@ -172,18 +206,13 @@ export const createFacades = (
         const height = (top / INT16_MAX) * verticalScale
 
         // Where it stands, in tiles. East is -x and south is -z.
-        const corner = indices[start] * VERTEX_STRIDE
+        const corner = peak * VERTEX_STRIDE
         const x = center[0] + (vertices[corner] / INT16_MAX) * halfSize[0]
         const z = center[1] + (vertices[corner + 2] / INT16_MAX) * halfSize[1]
-        const random = randomFrom(hash(Math.round(x * 1e5), Math.round(z * 1e5), tile.x, tile.y))
-        const warmth = warmthAt(tile.x + 0.5 - x, tile.y + 0.5 - z)
-        const nearby = () => warmth + (random() - 0.5) * 0.75
-
-        const name = guessStyle(height, area, random())
-        const style: FacadeStyle = STYLES[name]
-        const [wallColor, roofColor] = [pick(style.walls, nearby()), pick(style.roofs, nearby())]
-        const look = [wallColor, roofColor, STYLE_NAMES.indexOf(name), Math.floor(random() * 256)]
-        const chance = Math.floor(random() * INT16_MAX)
+        const imagined = imagineLook(tile.x + 0.5 - x, tile.y + 0.5 - z, height, area)
+        const { style, random } = imagined
+        const look = [imagined.wall, imagined.roof, STYLE_NAMES.indexOf(style), imagined.tone]
+        const chance = Math.floor(imagined.chance * INT16_MAX)
         const first = indices[start]
         const corners = indices[start + 2] - indices[start + 1]
         // Towers and domes are mapped in parts, whose tops look odd in another colour.
@@ -207,7 +236,7 @@ export const createFacades = (
 
         // Walls, roof and floor of one solid without courtyards. Others stay flat.
         const isSimple = end - start === 12 * corners - 12
-        const isTiled = (name === 'house' || name === 'townhouse') && roofColor < TILED_ROOFS
+        const isTiled = (style === 'house' || style === 'townhouse') && imagined.roof < TILED_ROOFS
         const [gabled, slope] = [random() < 0.6, 0.45 + 0.3 * random()]
         const roof =
             isSimple && isTiled && area < MAX_ROOF_AREA

@@ -16,6 +16,7 @@ const services = {
     terrain: { load: vi.fn<Services['terrain']['load']>() },
     buildings: { mesh: vi.fn<Services['buildings']['mesh']>() },
     trees: { grid: vi.fn<Services['trees']['grid']>() },
+    skyline: { boxes: vi.fn<Services['skyline']['boxes']>() },
     areas: { get: vi.fn<Services['areas']['get']>() },
     findBuilding: vi.fn<Services['findBuilding']>(),
 }
@@ -29,6 +30,7 @@ beforeEach(() => {
     }))
     services.buildings.mesh.mockResolvedValue(gzipSync('mesh'))
     services.trees.grid.mockResolvedValue(gzipSync('grid'))
+    services.skyline.boxes.mockResolvedValue(gzipSync('{"palette":[],"boxes":[]}'))
     services.findBuilding.mockResolvedValue(info)
     services.areas.get.mockResolvedValue(model)
 })
@@ -71,6 +73,14 @@ describe('GET /api/trees', () => {
         expect(response.body).toBe('grid')
         expect(response.headers['cache-control']).toContain('max-age')
         expect(services.trees.grid).toHaveBeenCalledWith(10230, 6100, expect.anything())
+    })
+})
+
+describe('GET /api/skyline', () => {
+    it('serves the boxes of a wider tile', async () => {
+        const response = await app().inject('/api/skyline/12/2557/1525')
+        expect(response.json()).toEqual({ palette: [], boxes: [] })
+        expect(services.skyline.boxes).toHaveBeenCalledWith(2557, 1525, expect.anything())
     })
 })
 
@@ -130,6 +140,7 @@ describe('validation', () => {
         ['/api/terrain/3/8/0', 404], // off the map
         ['/api/buildings/13/1/1', 404],
         ['/api/trees/15/1/1', 404],
+        ['/api/skyline/14/1/1', 404],
         ['/api/building?lat=41&lon=44', 400],
         ['/api/building?lat=41&lon=44&reach=100000', 400], // a whole city
         ['/api/models/bogus', 404],

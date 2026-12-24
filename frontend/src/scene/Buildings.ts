@@ -1,4 +1,4 @@
-import { BUILDING_ZOOM, INT16_MAX, metresPerWorldUnit, VERTEX_STRIDE, worldToLonLat, type CityModel, type MeshChunk } from '@nokro/shared'
+import { BUILDING_BLOCKS, BUILDING_ZOOM, INT16_MAX, metresPerWorldUnit, VERTEX_STRIDE, worldToLonLat, type CityModel, type MeshChunk } from '@nokro/shared'
 import * as THREE from 'three'
 import { fetchBuildings } from '../api/client.ts'
 import { createBuildingMaterial } from './buildingMaterial.ts'
@@ -22,8 +22,12 @@ const LEAVE_FACTOR = 1.08
 export const MAX_BUILDINGS = 200_000
 const HIGHLIGHT_COLOR = '#ff8a1f'
 
+/** Names a block by its place on the globe, counted in blocks from the west and north. */
+export const blockKey = (x: number, y: number): number => y * 2 ** 26 + x
+
 /** About 450 m of city, shown and hidden as a whole. */
 interface Block {
+    key: number
     /** As downloaded, with flat roofs: what clicks and heights go by. */
     chunk: MeshChunk
     drawn: Facades
@@ -101,6 +105,18 @@ export class Buildings {
             for (const { active, chunk } of blocks) if (active) count += chunk.buildingStarts.length
         }
         return count
+    }
+
+    /** The blocks that stand at full height, by `blockKey`. */
+    get complete(): ReadonlySet<number> {
+        const complete = new Set<number>()
+        const missing = new Set<number>()
+        for (const { blocks } of this.#tiles.values()) {
+            for (const { key, active, grown } of blocks) (active && grown.value === 1 ? complete : missing).add(key)
+        }
+        // Very dense ones come in several pieces.
+        for (const key of missing) complete.delete(key)
+        return complete
     }
 
     setFlat(flat: boolean): void {
@@ -249,7 +265,10 @@ export class Buildings {
                 uGrown: grown,
             }
             const mesh = new THREE.Mesh(geometry, createBuildingMaterial(uniforms, verticalScale))
-            const block: Block = { chunk, drawn, mesh, grown, active: false, distance: Infinity }
+            // The middle of a piece lies in its block. East is -x and south is -z.
+            const [column, row] = chunk.center.map((middle) => Math.floor((0.5 - middle) * BUILDING_BLOCKS))
+            const blockAt = blockKey(x * BUILDING_BLOCKS + column, y * BUILDING_BLOCKS + row)
+            const block: Block = { key: blockAt, chunk, drawn, mesh, grown, active: false, distance: Infinity }
             this.#place(tile, block, mesh)
             geometry.boundingSphere = this.#boundsOf(chunk, mesh.scale)
             mesh.visible = false

@@ -20,6 +20,7 @@ describe('settings', () => {
             trees: true,
             water: true,
             realColors: true,
+            skyline: true,
             detail: 'windows',
             time: 'day',
         })
@@ -33,6 +34,7 @@ describe('settings', () => {
             trees: false,
             water: false,
             realColors: false,
+            skyline: false,
             detail: 'colours',
             time: 'night',
         } as const

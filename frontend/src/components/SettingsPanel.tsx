@@ -55,6 +55,11 @@ const SettingsPanel = ({ settings, onChange, buildings }: SettingsPanelProps) =>
             checked={settings.realColors}
             onChange={(realColors) => onChange({ ...settings, realColors })}
         />
+        <Checkbox
+            label="Distant skyline"
+            checked={settings.skyline}
+            onChange={(skyline) => onChange({ ...settings, skyline })}
+        />
         <Checkbox label="Show trees" checked={settings.trees} onChange={(trees) => onChange({ ...settings, trees })} />
         <Checkbox label="Shiny water" checked={settings.water} onChange={(water) => onChange({ ...settings, water })} />
         <Checkbox label="Show hills" checked={!settings.flat} onChange={(on) => onChange({ ...settings, flat: !on })} />

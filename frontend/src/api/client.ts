@@ -1,6 +1,7 @@
 import {
     decodeModel,
     MODEL_FORMAT_VERSION,
+    SKYLINE_VERSION,
     TREE_CELLS,
     TREES_VERSION,
     unpackHeights,
@@ -10,6 +11,7 @@ import {
     type ExportFormat,
     type ModelEvent,
     type Place,
+    type Skyline,
 } from '@nokro/shared'
 import type { BuildingPosition } from '../scene/pick.ts'
 import { tilePath, type Tile } from '../scene/tiles.ts'
@@ -53,6 +55,10 @@ export const fetchTrees = async (tile: Tile, signal: AbortSignal): Promise<Uint8
     if (grid.length !== TREE_CELLS ** 2) throw new Error('The server did not return a grid of trees.')
     return grid
 }
+
+/** The tall buildings of a wider tile (see shared/skyline.ts). */
+export const fetchSkyline = async (tile: Tile, signal: AbortSignal): Promise<Skyline> =>
+    (await request(`/skyline/${tilePath(tile)}?v=${SKYLINE_VERSION}`, signal)).json()
 
 export const fetchBuildingInfo = async ({ lat, lon, reach }: BuildingPosition, signal: AbortSignal): Promise<BuildingInfo> => {
     // A metre more, because the drawn corners are rounded.

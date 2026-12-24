@@ -40,14 +40,14 @@ This runs the backend on port 3001 and the frontend on http://localhost:3000.
 | Click | about a building | | |
 | `/` | search | | |
 
-The settings have a slider for how far buildings are shown (0.5 to 5 km, the default), the time of day (day, sunset or night with lit windows), a choice of building detail (plain, colours, or colours and windows, the default), and can switch off real building colours, trees, shiny water, the hills or the map on the ground.
+The settings have a slider for how far buildings are shown (0.5 to 5 km, the default), the time of day (day, sunset or night with lit windows), a choice of building detail (plain, colours, or colours and windows, the default), and can switch off real building colours, the distant skyline, trees, shiny water, the hills or the map on the ground.
 
 ## Project structure
 
 ```
 backend/    API: fetches map data, builds the geometry, writes exports
   src/providers/   outside services (building tiles, Overpass, elevation, Photon)
-  src/tiles/       buildings and trees of the map, tile by tile
+  src/tiles/       buildings, trees and the skyline of the map, tile by tile
   src/areas/       models of hand-drawn areas, for export
   src/osm/         OSM elements -> building footprints and details
   src/geo/         projection and polygons
@@ -55,7 +55,7 @@ backend/    API: fetches map data, builds the geometry, writes exports
   src/export/      glTF, STL, OBJ
   src/cache/       results on disk, shared and cancelled work
 frontend/   React UI (src/components) and the Three.js world (src/scene)
-shared/     types, projection, terrain and tree grids, and the binary model format used by both
+shared/     types, projection, terrain and tree grids, the skyline, and the binary model format used by both
 ```
 
 | Command (from the root) | |
@@ -71,6 +71,8 @@ shared/     types, projection, terrain and tree grids, and the binary model form
 **Ground.** Map images are laid over a height grid. Tiles near you are detailed and those further away coarser, so the amount on screen stays about the same everywhere, up to a hazy horizon.
 
 **Buildings.** The backend turns vector tiles of about 2 km into meshes: outlines in detail use their parts instead, courtyards become holes, and each building stands on the lowest ground around it. A tile consists of 16 blocks that rise and sink one by one at the edge of your building distance. At most 200,000 buildings are shown, the nearest first, and none from higher than 7 km.
+
+**Skyline.** Beyond your building distance, and up to 20 km away, buildings of 30 m and more, and very large ones from 15 m, stand as plain boxes in the colours that the real ones have from afar. The coarser vector tiles have no heights, so for each area of about 7 km the backend reads 16 tiles and sends only the boxes: a few KB, or up to about 130 KB for the middle of Manhattan. The first visit to a city takes the server a while, so the skyline loads after everything nearby. A box disappears as soon as the real building stands in its place.
 
 **Facades** are made up in the browser: a building's height and floor area decide whether it looks like a house, apartments, an office, a tower or a hall, and its position picks the colours, so it looks the same on every visit. Neighbourhoods lean towards warm or cool colours. Where OpenStreetMap has a building's colour, or a material with a typical one, the walls get that instead, toned down a little. How often it does varies a lot: for most buildings in central Berlin, but for 1 in 100 in central Tbilisi. Colours of roofs are not in the tiles. Small buildings with tiled roofs get a hipped or gabled one on top of their mapped height. A shader draws the windows. Only the real colours are downloaded. Exports do not include them.
 
@@ -94,6 +96,7 @@ shared/     types, projection, terrain and tree grids, and the binary model form
 | `GET /api/terrain/:z/:x/:y` | heights of a map tile, zoom 2 to 14 |
 | `GET /api/buildings/14/:x/:y` | buildings of a map tile in the binary format of `shared/src/codec.ts` |
 | `GET /api/trees/14/:x/:y` | trees of a map tile as the grid of `shared/src/trees.ts` |
+| `GET /api/skyline/12/:x/:y` | tall buildings of a wider tile as the boxes of `shared/src/skyline.ts` |
 | `GET /api/building?lat=..&lon=..&reach=..` | details of the building there, which extends `reach` metres from that point |
 | `GET /api/models/:area` | prepares an export; progress as one JSON object per line |
 | `GET /api/models/:area/export?format=gltf&terrain=true` | a `gltf`, `stl` or `obj` file |

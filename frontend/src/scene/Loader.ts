@@ -44,6 +44,10 @@ export class Loader<T> {
         return this.#running.size > 0
     }
 
+    isLoading(key: string): boolean {
+        return this.#running.has(key)
+    }
+
     /** Whether something wanted has failed and is waiting to be tried again. */
     get struggling(): boolean {
         return this.#wanted.some((key) => this.#failures.has(key))

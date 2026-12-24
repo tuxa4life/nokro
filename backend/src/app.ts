@@ -6,6 +6,7 @@ import {
     BUILDING_ZOOM,
     EXPORT_FORMATS,
     packHeights,
+    SKYLINE_ZOOM,
     TERRAIN_MAX_ZOOM,
     TERRAIN_MIN_ZOOM,
     terrainTileArea,
@@ -24,6 +25,7 @@ import type { findBuilding } from './osm/findBuilding.ts'
 import type { TerrainSource } from './providers/elevation.ts'
 import { searchPlaces } from './providers/photon.ts'
 import type { BuildingTiles } from './tiles/buildingTiles.ts'
+import type { SkylineTiles } from './tiles/skylineTiles.ts'
 import type { TreeTiles } from './tiles/treeTiles.ts'
 
 const decompress = promisify(gunzip)
@@ -64,12 +66,13 @@ export interface Services {
     terrain: Pick<TerrainSource, 'load'>
     buildings: Pick<BuildingTiles, 'mesh'>
     trees: Pick<TreeTiles, 'grid'>
+    skyline: Pick<SkylineTiles, 'boxes'>
     areas: Pick<AreaModels, 'get'>
     findBuilding: typeof findBuilding
 }
 
 export const createApp = (
-    { terrain, buildings, trees, areas, findBuilding }: Services,
+    { terrain, buildings, trees, skyline, areas, findBuilding }: Services,
     logger: FastifyServerOptions['logger'] = false,
 ): FastifyInstance => {
     const app = Fastify({ logger })
@@ -111,14 +114,15 @@ export const createApp = (
             .send(Buffer.from(packHeights(metres).buffer))
     })
 
-    const mapTiles: Record<string, (x: number, y: number, context: BuildContext) => Promise<Buffer>> = {
-        buildings: (...tile) => buildings.mesh(...tile),
-        trees: (...tile) => trees.grid(...tile),
+    const mapTiles: Record<string, { zoom: number; load: (x: number, y: number, context: BuildContext) => Promise<Buffer> }> = {
+        buildings: { zoom: BUILDING_ZOOM, load: (...tile) => buildings.mesh(...tile) },
+        trees: { zoom: BUILDING_ZOOM, load: (...tile) => trees.grid(...tile) },
+        skyline: { zoom: SKYLINE_ZOOM, load: (...tile) => skyline.boxes(...tile) },
     }
-    for (const [name, load] of Object.entries(mapTiles)) {
+    for (const [name, { zoom, load }] of Object.entries(mapTiles)) {
         app.get<{ Params: TileParams }>(`/api/${name}/:z/:x/:y`, { schema: { params: TILE_PARAMS } }, async (request, reply) => {
             const { x, y } = request.params
-            checkTile(request.params, BUILDING_ZOOM, BUILDING_ZOOM)
+            checkTile(request.params, zoom, zoom)
             const zipped = await load(x, y, { signal: clientSignal(reply), onProgress: ignoreProgress })
             reply
                 .header('Content-Type', 'application/octet-stream')

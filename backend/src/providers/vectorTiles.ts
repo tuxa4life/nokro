@@ -49,8 +49,8 @@ const tileTemplate = async (): Promise<string> => {
     return address.template
 }
 
-/** Buildings of a tile from its vector data. */
-export const readBuildings = (data: Uint8Array, x: number, y: number): Footprint[] => {
+/** Buildings of a tile from its vector data, without those lower than `lowestTop` metres. */
+export const readBuildings = (data: Uint8Array, x: number, y: number, lowestTop = 0): Footprint[] => {
     const layer = new VectorTile(new PbfReader(data)).layers.building
     const footprints: Footprint[] = []
     for (let i = 0; i < (layer?.length ?? 0); i++) {
@@ -63,6 +63,8 @@ export const readBuildings = (data: Uint8Array, x: number, y: number): Footprint
             colour?: string
         }
         const top = height === undefined || height === UNKNOWN_HEIGHT ? DEFAULT_HEIGHT : height
+        // Parts can be higher than the outline they belong to says.
+        if (top < lowestTop && !hasParts) continue
 
         const toRing = (points: { x: number; y: number }[]): Ring | null =>
             cleanRing(

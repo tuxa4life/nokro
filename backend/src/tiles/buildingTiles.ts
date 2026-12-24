@@ -1,6 +1,7 @@
 import { promisify } from 'node:util'
 import { gzip } from 'node:zlib'
 import {
+    BUILDING_BLOCKS,
     BUILDING_ZOOM,
     encodeModel,
     lonLatToWorld,
@@ -19,8 +20,6 @@ import { fetchBuildings, TILE_OVERLAP } from '../providers/vectorTiles.ts'
 
 const compress = promisify(gzip)
 
-/** Blocks per side. The frontend shows and hides them one by one as the visitor moves. */
-const BLOCKS = 4
 /** Terrain needed beyond the edges, for buildings that reach across. */
 const MARGIN_CELLS = 2
 
@@ -48,8 +47,8 @@ const belongsHere = (low: number, high: number): boolean => {
 }
 
 const blockOf = ({ west, north, east, south }: ReturnType<typeof extentIn>): number => {
-    const index = (a: number, b: number) => Math.min(BLOCKS - 1, Math.max(0, Math.floor(((a + b) / 2) * BLOCKS)))
-    return index(north, south) * BLOCKS + index(west, east)
+    const index = (a: number, b: number) => Math.min(BUILDING_BLOCKS - 1, Math.max(0, Math.floor(((a + b) / 2) * BUILDING_BLOCKS)))
+    return index(north, south) * BUILDING_BLOCKS + index(west, east)
 }
 
 export class BuildingTiles {

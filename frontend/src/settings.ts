@@ -13,6 +13,7 @@ const DEFAULTS: WorldSettings = {
     trees: true,
     water: true,
     realColors: true,
+    skyline: true,
     detail: 'windows',
     time: 'day',
 }

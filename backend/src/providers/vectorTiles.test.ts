@@ -85,6 +85,15 @@ describe('readBuildings', () => {
         expect(buildings.map(({ color }) => color)).toEqual(['beige', undefined])
     })
 
+    it('passes over low buildings when asked to, but keeps outlines that have parts', () => {
+        const tile = tileOf(
+            { properties: { render_height: 8 }, rings: [square(0, 0, 60)] },
+            { properties: { render_height: 9, hide_3d: true }, rings: [square(500, 0, 60)] },
+            { properties: { render_height: 40 }, rings: [square(900, 0, 60)] },
+        )
+        expect(readBuildings(tile, X, Y, 15).map(({ top }) => top)).toEqual([9, 40])
+    })
+
     it('gives buildings of unknown height one floor, like those counted to have one', () => {
         const heights = [5, 4].map((render_height) => readBuildings(tileOf({ properties: { render_height }, rings: [square(0, 0, 50)] }), X, Y)[0].top)
         expect(heights).toEqual([4, 4])

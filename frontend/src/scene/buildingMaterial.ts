@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { RIDGE, ROOF_COLORS, STYLE_NAMES, STYLES, WALL_COLORS } from './facades.ts'
+import { RIDGE, ROOF_COLORS, STYLE_NAMES, STYLES, WALL_COLORS, type Detail, type ImaginedLook } from './facades.ts'
 
 export interface BuildingUniforms {
     /** 1 stands buildings on the hills, 0 on flat ground. Shared by all. */
@@ -16,23 +16,66 @@ export interface BuildingUniforms {
 
 const COLOR = '#dde2e9'
 /** Walls darken towards the street, which sets buildings apart from the pale map. */
-const SHADE_AT_STREET = 0.62
+export const SHADE_AT_STREET = 0.62
 /** Colours do that too, so they need less of it. */
-const COLORED_SHADE_AT_STREET = 0.74
-const SHADE_HEIGHT_METRES = 16
+export const COLORED_SHADE_AT_STREET = 0.74
+export const SHADE_HEIGHT_METRES = 16
 
 const palette = (colors: string[]) => ({ value: colors.map((color) => new THREE.Color(color)) })
+const [WALLS, ROOFS] = [palette(WALL_COLORS), palette(ROOF_COLORS)]
+const GLASS = new THREE.Color('#61788c')
+const GLASS_LIGHT = new THREE.Color('#a9bfce')
 const FACADE_UNIFORMS = {
-    uWallColors: palette(WALL_COLORS),
-    uRoofColors: palette(ROOF_COLORS),
+    uWallColors: WALLS,
+    uRoofColors: ROOFS,
     uStyles: {
         value: STYLE_NAMES.map((name) => {
             const { bay, floor, width, height } = STYLES[name]
             return new THREE.Vector4(bay, floor, width, height)
         }),
     },
-    uGlass: { value: new THREE.Color('#61788c') },
-    uGlassLight: { value: new THREE.Color('#a9bfce') },
+    uGlass: { value: GLASS },
+    uGlassLight: { value: GLASS_LIGHT },
+}
+
+/** The light of windows too far away to tell apart. */
+export const LAMP_AFAR = new THREE.Color(1, 0.656, 0.328)
+const GLASS_AFAR = GLASS.clone().lerp(GLASS_LIGHT, 0.16)
+const fraction = (value: number) => value - Math.floor(value)
+
+export interface ColorsAfar {
+    walls: THREE.Color
+    roof: THREE.Color
+    /** How much of the walls' light at night comes from windows, from 0 to 1. */
+    glow: number
+}
+
+/**
+ * What the shader below makes of a building so far away that its windows blend
+ * into the walls. `paint` is its real colour, with 0 to 255 for each part, and
+ * covers the roof as well when `paintsRoof`.
+ */
+export const colorsAfar = (
+    { style, wall, roof, tone, chance }: ImaginedLook,
+    detail: Detail,
+    paint: readonly [number, number, number] | null,
+    paintsRoof: boolean,
+): ColorsAfar => {
+    if (detail === 'plain') return { walls: new THREE.Color(COLOR), roof: new THREE.Color(COLOR), glow: 0 }
+    const brightness = 0.9 + (0.14 * tone) / 255
+    const painted = paint && new THREE.Color(...paint.map((part) => (part / 255) ** 2.2))
+    const colors = {
+        walls: (painted ?? WALLS.value[wall]).clone().multiplyScalar(brightness),
+        roof: (painted && paintsRoof ? painted : ROOFS.value[roof]).clone().multiplyScalar(brightness),
+        glow: 0,
+    }
+    if (detail === 'colours') return colors
+    const { width, height } = STYLES[style]
+    const size = 0.9 + 0.2 * fraction(chance * 7)
+    const glass = Math.min(0.92, width * size) * Math.min(0.92, height * size)
+    colors.walls.lerp(GLASS_AFAR, glass * 0.85)
+    colors.glow = glass * (0.12 + 0.4 * fraction(chance * 13)) * 0.73 * 0.4
+    return colors
 }
 
 // "flat" values come from one corner of a triangle, which for a wall is the one
