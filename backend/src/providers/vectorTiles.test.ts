@@ -72,10 +72,10 @@ describe('readBuildings', () => {
         expect(corners).toEqual(expect.arrayContaining(square(3000, 0, 50)))
     })
 
-    it('gives buildings of unknown height three floors, like those counted to have three', () => {
-        const heights = [5, 11].map((render_height) => readBuildings(tileOf({ properties: { render_height }, rings: [square(0, 0, 50)] }), X, Y)[0].top)
-        expect(heights).toEqual([11, 11])
-        expect(readBuildings(tileOf({ properties: {}, rings: [square(0, 0, 50)] }), X, Y)[0].top).toBe(11)
+    it('gives buildings of unknown height one floor, like those counted to have one', () => {
+        const heights = [5, 4].map((render_height) => readBuildings(tileOf({ properties: { render_height }, rings: [square(0, 0, 50)] }), X, Y)[0].top)
+        expect(heights).toEqual([4, 4])
+        expect(readBuildings(tileOf({ properties: {}, rings: [square(0, 0, 50)] }), X, Y)[0].top).toBe(4)
     })
 
     it('knows which outlines are drawn by their parts instead', () => {

@@ -42,7 +42,7 @@ export interface Building<F extends Footprint = Footprint> {
 }
 
 /** Assumed when a building has neither a height nor a number of levels. */
-export const DEFAULT_LEVELS = 3
+export const DEFAULT_LEVELS = 1
 export const METRES_PER_LEVEL = 3
 const METRES_PER_FOOT = 0.3048
 const METRES_PER_DEGREE = 111320

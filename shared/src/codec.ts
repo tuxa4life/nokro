@@ -7,7 +7,7 @@ import type { ChunkedMesh, CityModel, MeshChunk } from './model.ts'
 // views on the download and copies nothing.
 
 const MAGIC = 0x4d443341 // "A3DM"
-export const MODEL_FORMAT_VERSION = 3
+export const MODEL_FORMAT_VERSION = 4
 const PREFIX_BYTES = 12
 
 const ARRAY_TYPES = {

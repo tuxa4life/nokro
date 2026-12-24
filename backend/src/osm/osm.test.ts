@@ -37,8 +37,8 @@ describe('heights', () => {
     it('prefers the measured height, then the levels, then a default', () => {
         expect(heights({ height: '20', 'building:levels': '3' }).top).toBe(20)
         expect(heights({ 'building:levels': '5' }).top).toBe(15)
-        expect(heights({ 'building:levels': 'abc' }).top).toBe(9)
-        expect(heights({}).top).toBe(9)
+        expect(heights({ 'building:levels': 'abc' }).top).toBe(3)
+        expect(heights({}).top).toBe(3)
     })
 
     it('lifts parts that start above the ground', () => {
@@ -178,7 +178,7 @@ describe('describeBuilding', () => {
     it('says when the height is only an assumption', () => {
         expect(describeTags({ building: 'yes', 'building:levels': '5' })).toMatchObject({ height: 15, heightSource: 'levels' })
         const unknown = describeTags({ building: 'yes' })
-        expect(unknown).toMatchObject({ height: 9, heightSource: 'assumed' })
+        expect(unknown).toMatchObject({ height: 3, heightSource: 'assumed' })
         expect(unknown.kind).toBeUndefined()
     })
 })
